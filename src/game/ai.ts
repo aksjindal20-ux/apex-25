@@ -120,16 +120,17 @@ export function stepAiRivals(
     const ai = rivals[i];
     const spec = COMPOUND_SPECS[ai.compound];
 
-    // Weather & soft-stint pit strategy triggers cleanly near pit entry
+    // Weather & soft-stint pit strategy triggers strictly within the pit-entry approach window
     const nearPitEntry =
       ai.totalDistance > 120 &&
-      (ai.splineT >= track.def.pitEntryT - 0.025 || ai.splineT <= 0.015);
+      ai.splineT >= track.def.pitEntryT - 0.018 &&
+      ai.splineT <= Math.min(0.996, track.def.pitEntryT + 0.02);
     const needsWetSwap =
       trackWetness > 0.30 &&
       ai.compound !== 'INTERMEDIATE' &&
       ai.compound !== 'WET' &&
       !ai.inPit &&
-      (nearPitEntry || ai.pitDone === false);
+      nearPitEntry;
     const needsDrySwap =
       trackWetness < 0.08 &&
       (ai.compound === 'INTERMEDIATE' || ai.compound === 'WET') &&
@@ -243,8 +244,8 @@ export function stepAiRivals(
     const drsBonus = !rainDisablesDrs && track.isInDrsZone(ai.splineT) ? 5.2 : 0;
     let desiredSpeed = Math.min(91 * ai.paceSkill + drsBonus + slipstreamBonus, cornerSpeed);
 
-    // Multi-car & Player Collision Avoidance: launch cleanly off the grid without accordion freezes,
-    // brake when closing rapidly on a slower/stopped car ahead, and separate laterally to avoid overlaps.
+    // Multi-car & Player Collision Avoidance: launch cleanly off the grid without accordion freezes or sideways crabbing,
+    // brake when closing rapidly on a slower/stopped car ahead, and separate laterally only when actually sharing a lane.
     let avoidLateral = 0;
     for (let j = 0; j < rivals.length; j++) {
       if (i === j) continue;
@@ -261,10 +262,10 @@ export function stepAiRivals(
             desiredSpeed = Math.min(desiredSpeed, other.speed + Math.max(0, (dist - 6.5) * 0.65));
           }
         }
-        if (dist < 16) {
+        if (ai.speed > 10 && dist < 16 && latGap < 3.6) {
           avoidLateral += ai.lateralOffset >= other.lateralOffset ? 3.2 : -3.2;
         }
-      } else if (dist < 3.2 && latGap < 2.6) {
+      } else if (ai.speed > 10 && dist < 3.2 && latGap < 2.6) {
         avoidLateral += ai.lateralOffset >= other.lateralOffset ? 4.2 : -4.2;
       }
     }
@@ -280,10 +281,10 @@ export function stepAiRivals(
             desiredSpeed = Math.min(desiredSpeed, playerState.speed + Math.max(0, (pDist - 6.5) * 0.65));
           }
         }
-        if (pDist < 16) {
+        if (ai.speed > 10 && pDist < 16 && pLatGap < 3.8) {
           avoidLateral += ai.lateralOffset >= playerState.lateralOffset ? 3.6 : -3.6;
         }
-      } else if (pDist < 3.5 && pLatGap < 2.8) {
+      } else if (ai.speed > 10 && pDist < 3.5 && pLatGap < 2.8) {
         avoidLateral += ai.lateralOffset >= playerState.lateralOffset ? 4.5 : -4.5;
       }
     }
@@ -309,12 +310,19 @@ export function stepAiRivals(
       }
     }
 
-    const apexBias = ai.speed > 18 ? Math.max(-4.5, Math.min(4.5, -s1.curvature * 210)) : ai.lateralOffset * 0.4;
-    ai.targetLateral = Math.max(
-      -TRACK_HALF_WIDTH + 1.8,
-      Math.min(TRACK_HALF_WIDTH - 1.8, apexBias + defenseMove + avoidLateral),
-    );
-    ai.lateralOffset += (ai.targetLateral - ai.lateralOffset) * Math.min(1, 3.6 * clampedDt);
+    if (ai.speed <= 9.0) {
+      ai.targetLateral = ai.lateralOffset;
+    } else {
+      const apexBias = ai.speed > 18 ? Math.max(-4.5, Math.min(4.5, -s1.curvature * 210)) : ai.lateralOffset * 0.4;
+      ai.targetLateral = Math.max(
+        -TRACK_HALF_WIDTH + 1.8,
+        Math.min(TRACK_HALF_WIDTH - 1.8, apexBias + defenseMove + avoidLateral),
+      );
+    }
+    const rawLatStep = (ai.targetLateral - ai.lateralOffset) * Math.min(1, 3.6 * clampedDt);
+    const maxLatStep = Math.min(Math.max(0.25, ai.speed * 0.30), 7.2) * clampedDt;
+    const dLat = Math.max(-maxLatStep, Math.min(maxLatStep, rawLatStep));
+    ai.lateralOffset += dLat;
 
     const deltaDist = ai.speed * clampedDt;
     const prevT = ai.splineT;
@@ -332,7 +340,9 @@ export function stepAiRivals(
     ai.y = sNew.y;
     ai.z = sNew.z + sNew.nz * ai.lateralOffset;
 
-    const targetHeading = Math.atan2(sNew.tx, sNew.tz);
+    const latVel = clampedDt > 0 ? dLat / clampedDt : 0;
+    const pathSlipYaw = ai.speed > 12 ? Math.max(-0.16, Math.min(0.16, Math.atan2(latVel, Math.max(12, ai.speed)))) : 0;
+    const targetHeading = Math.atan2(sNew.tx, sNew.tz) + pathSlipYaw;
     let dh = targetHeading - ai.heading;
     while (dh > Math.PI) dh -= Math.PI * 2;
     while (dh < -Math.PI) dh += Math.PI * 2;

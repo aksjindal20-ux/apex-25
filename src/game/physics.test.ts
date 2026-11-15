@@ -536,3 +536,146 @@ test('AI rivals in sudden heavy rain wait until pit entry instead of teleporting
   stepAiRivals([midLapAi], track, 1 / 60, 3, storm);
   assert.equal(midLapAi.inPit, true, 'expected AI car on slicks to enter pits for wet tyres when reaching pitEntryT');
 });
+
+test('reverse gear speed is capped at a realistic F1 pit/reverse speed instead of accelerating to 260+ km/h', () => {
+  const track = new RaceTrack('MONZA');
+  const grid = track.getStartGridTransform(0);
+  const car = createInitialCarState(grid.x, grid.y, grid.z, grid.heading, 'MEDIUM');
+
+  for (let i = 0; i < 360; i++) {
+    stepCarPhysics(
+      car,
+      { throttle: 0, brake: 1, steer: 0, ers: false, drsToggleJustPressed: false, pitActionJustPressed: false },
+      track,
+      1 / 60,
+    );
+  }
+
+  assert.ok(car.speed > 5 && car.speed <= 19.0, `expected capped reverse speed <= 19 m/s (~68 km/h), got ${car.speed}`);
+});
+
+test('AI rival just past start/finish line (t=0.010) in storm does not teleport backwards to pit entry', () => {
+  const track = new RaceTrack('MONZA');
+  const rivals = createAiRivals(track, 'FERRARI', 1);
+  const storm = createInitialWeatherState('MONZA');
+  setWeatherConditionImmediate(storm, 'STORM', 'MONZA');
+
+  const pastLineAi = rivals[0];
+  const sPast = track.getSampleAtT(0.01);
+  pastLineAi.splineT = 0.01;
+  pastLineAi.x = sPast.x;
+  pastLineAi.y = sPast.y;
+  pastLineAi.z = sPast.z;
+  pastLineAi.heading = Math.atan2(sPast.tx, sPast.tz);
+  pastLineAi.speed = 68;
+  pastLineAi.totalDistance = track.totalLength + 50;
+
+  for (let i = 0; i < 15; i++) {
+    stepAiRivals([pastLineAi], track, 1 / 60, 3, storm);
+  }
+  assert.equal(pastLineAi.inPit, false, 'expected AI past start/finish not to teleport backwards to pit entry');
+  assert.ok(pastLineAi.splineT < 0.15, `expected AI to continue forward past T1, got t=${pastLineAi.splineT}`);
+});
+
+test('all 21 AI rivals launch straight out of grid boxes without lateral crabbing on Monza and Singapore', () => {
+  for (const trackId of ['MONZA', 'SINGAPORE'] as const) {
+    const track = new RaceTrack(trackId);
+    const rivals = createAiRivals(track, 'FERRARI', 1);
+    const playerGrid = track.getStartGridTransform(21);
+    const playerProj = track.projectOntoTrack(playerGrid.x, playerGrid.z);
+
+    for (let i = 0; i < 36; i++) {
+      stepAiRivals(rivals, track, 1 / 60, 3, undefined, {
+        x: playerGrid.x,
+        z: playerGrid.z,
+        speed: i * 0.4,
+        totalDistance: -(22 * 7.2) + i * 0.2,
+        lateralOffset: playerProj.lateralOffset,
+      });
+      for (const r of rivals) {
+        assert.ok(
+          Math.abs(r.lateralOffset) <= 4.2,
+          `${trackId} ${r.shortName} drifted too far laterally at start (lat=${r.lateralOffset.toFixed(2)})`,
+        );
+      }
+    }
+  }
+});
+
+test('racing on left side of main straight never triggers pit limiter while pit box triggers cleanly', () => {
+  const track = new RaceTrack('MONZA');
+  for (let t = 0.94; t <= 1.06; t += 0.005) {
+    const wt = t % 1;
+    const s = track.getSampleAtT(wt);
+    for (const lat of [-4.5, -5.5, -6.5, -7.5]) {
+      const proj = track.projectOntoTrack(s.x + s.nx * lat, s.z + s.nz * lat, wt);
+      assert.equal(
+        proj.inPitLane,
+        false,
+        `expected on-track car at t=${wt.toFixed(3)} lat=${lat} not to trigger inPitLane`,
+      );
+    }
+  }
+  const boxProj = track.projectOntoTrack(track.pitBoxPos.x, track.pitBoxPos.z);
+  assert.equal(boxProj.inPitLane, true);
+  assert.equal(boxProj.inPitBox, true);
+});
+
+test('track groundY and slopeTy interpolate smoothly without step jumps on Spa Eau Rouge elevation', () => {
+  const spa = new RaceTrack('SPA');
+  const sBase = spa.getSampleAtT(0.082);
+  let prevY = spa.projectOntoTrack(sBase.x, sBase.z, 0.082).groundY;
+  let maxDeltaY = 0;
+  let changingSamples = 0;
+
+  // Step continuously in small ~0.45m increments along the hill climb
+  for (let i = 1; i <= 40; i++) {
+    const t = 0.082 + i * 0.0001;
+    const pt = spa.curve.getPointAt(t);
+    const proj = spa.projectOntoTrack(pt.x, pt.z, t);
+    const dy = Math.abs(proj.groundY - prevY);
+    if (dy > 0.0005) changingSamples++;
+    if (dy > maxDeltaY) maxDeltaY = dy;
+    prevY = proj.groundY;
+  }
+
+  assert.ok(changingSamples >= 20, `expected smooth continuous groundY across sub-sample steps (${changingSamples})`);
+  assert.ok(maxDeltaY < 0.25, `expected zero sudden step jumps on hill climb (maxDeltaY=${maxDeltaY})`);
+});
+
+test('high-speed straight-line steering recovery stabilizes yaw rapidly without oscillation', () => {
+  const monza = new RaceTrack('MONZA');
+  const s = monza.getSampleAtT(0.01);
+  const heading = Math.atan2(s.tx, s.tz);
+  const car = createInitialCarState(s.x, s.y, s.z, heading, 'MEDIUM');
+  car.vx = s.tx * 82;
+  car.vz = s.tz * 82;
+  car.speed = 82;
+
+  // Brief steering nudge for 0.15s
+  for (let i = 0; i < 9; i++) {
+    stepCarPhysics(
+      car,
+      { throttle: 1, brake: 0, steer: 0.65, ers: false, drsToggleJustPressed: false, pitActionJustPressed: false },
+      monza,
+      1 / 60,
+    );
+  }
+  const headingAfterNudge = car.heading;
+  assert.ok(Math.abs(car.yawRate) > 0.05, 'expected steering nudge to initiate yaw rate');
+
+  // Release steering on straight for 0.25s and verify rock-solid straight tracking
+  for (let i = 0; i < 15; i++) {
+    stepCarPhysics(
+      car,
+      { throttle: 1, brake: 0, steer: 0, ers: false, drsToggleJustPressed: false, pitActionJustPressed: false },
+      monza,
+      1 / 60,
+    );
+  }
+  assert.ok(Math.abs(car.yawRate) < 0.06, `expected rapid straight-line yaw settling, got yawRate=${car.yawRate}`);
+  assert.ok(Math.abs(car.slipAngleDeg) < 1.2, `expected negligible residual slip angle, got ${car.slipAngleDeg}`);
+  assert.ok(Math.abs(car.heading - headingAfterNudge) < 0.06, 'expected heading not to keep drifting/overshooting');
+});
+
+

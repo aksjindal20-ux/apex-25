@@ -59,4 +59,11 @@ test('Race Engineer fires context-aware cues on DRS entry, rain shift, and yello
   // Active transmission is readable via getActiveTransmission()
   const active = eng.getActiveTransmission();
   assert.ok(active && active.category === 'FLAG');
+
+  // Switching off team radio clears and suppresses all transmissions
+  eng.setEnabled(false);
+  assert.equal(eng.getActiveTransmission(), null);
+  assert.equal(eng.speak('Manual override message', 'INFO', true), null);
+  assert.equal(eng.stepTelemetry({ ...base, simTime: 14, lap: 3 }), null);
 });
+

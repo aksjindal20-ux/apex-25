@@ -7,7 +7,7 @@ import {
   TrackEvolutionState,
 } from './evolution';
 import { FlagStatus, getSectorForSplineT, MarshalRaceEvents } from './flags';
-import { PIT_HALF_WIDTH, RaceTrack, TRACK_HALF_WIDTH } from './track';
+import { KERB_WIDTH, PIT_HALF_WIDTH, RaceTrack, TRACK_HALF_WIDTH } from './track';
 import type { WeatherState } from './types';
 
 export interface WorldHandles {
@@ -180,40 +180,78 @@ function createBarrierTexture(accentHex: string, maxAniso: number, totalLengthM:
   canvas.height = 128;
   const ctx = canvas.getContext('2d')!;
 
-  // Steel Armco & concrete wall base
-  ctx.fillStyle = '#1e293b';
+  // Steel Armco & TecPro concrete wall base
+  ctx.fillStyle = '#182230';
   ctx.fillRect(0, 0, 512, 128);
 
   // Horizontal F1 corrugated Armco ribs
   ctx.fillStyle = '#475569';
-  ctx.fillRect(0, 18, 512, 16);
-  ctx.fillRect(0, 74, 512, 16);
+  ctx.fillRect(0, 14, 512, 16);
+  ctx.fillRect(0, 82, 512, 16);
 
-  // FIA Red/White or Circuit accent TecPro stripe with symmetric hazard chevrons (never mirrors)
+  // Authentic FIA circuit accent / TecPro barrier ribbon
   ctx.fillStyle = accentHex;
-  ctx.fillRect(0, 42, 256, 26);
+  ctx.fillRect(0, 38, 256, 36);
   ctx.fillStyle = '#f8fafc';
-  ctx.fillRect(256, 42, 256, 26);
+  ctx.fillRect(256, 38, 256, 36);
 
-  // Symmetric steel bolt plates & FIA sponsor color blocks
+  // Bold F1 partner color flash blocks
   ctx.fillStyle = '#0f172a';
-  ctx.fillRect(92, 46, 72, 18);
-  ctx.fillRect(348, 46, 72, 18);
+  ctx.fillRect(72, 42, 112, 28);
+  ctx.fillRect(328, 42, 112, 28);
   ctx.fillStyle = '#facc15';
-  ctx.fillRect(102, 51, 52, 8);
+  ctx.fillRect(82, 48, 92, 16);
   ctx.fillStyle = accentHex;
-  ctx.fillRect(358, 51, 52, 8);
+  ctx.fillRect(338, 48, 92, 16);
 
-  // Subtle vertical Armco post seams
-  ctx.fillStyle = 'rgba(2, 6, 23, 0.45)';
+  // Vertical Armco post seams
+  ctx.fillStyle = 'rgba(2, 6, 23, 0.52)';
   ctx.fillRect(0, 0, 6, 128);
-  ctx.fillRect(254, 0, 6, 128);
+  ctx.fillRect(253, 0, 6, 128);
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
   tex.repeat.set(Math.max(120, Math.round(totalLengthM / 18)), 1);
+  tex.anisotropy = maxAniso;
+  return tex;
+}
+
+function createTrackSponsorBoardTexture(
+  brand: string,
+  bgHex: string,
+  fgHex: string,
+  accentHex: string,
+  maxAniso: number,
+  subtitle?: string,
+): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 128;
+  const ctx = canvas.getContext('2d')!;
+
+  ctx.fillStyle = bgHex;
+  ctx.fillRect(0, 0, 512, 128);
+
+  ctx.fillStyle = accentHex;
+  ctx.fillRect(0, 0, 512, 12);
+  ctx.fillRect(0, 116, 512, 12);
+
+  ctx.fillStyle = fgHex;
+  ctx.font = subtitle ? 'italic 900 54px sans-serif' : 'italic 900 64px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(brand, 256, subtitle ? 52 : 66, 468);
+
+  if (subtitle) {
+    ctx.fillStyle = accentHex;
+    ctx.font = '800 20px sans-serif';
+    ctx.fillText(subtitle, 256, 98, 440);
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = maxAniso;
   return tex;
 }
@@ -301,34 +339,36 @@ function createBrakingBoardTexture(distText: string): THREE.CanvasTexture {
   const ctx = canvas.getContext('2d')!;
   ctx.fillStyle = '#0f172a';
   ctx.fillRect(0, 0, 128, 96);
+  ctx.fillStyle = '#dc2626';
+  ctx.fillRect(0, 0, 128, 12);
   ctx.strokeStyle = '#f8fafc';
-  ctx.lineWidth = 6;
+  ctx.lineWidth = 5;
   ctx.strokeRect(4, 4, 120, 88);
   ctx.fillStyle = '#f8fafc';
-  ctx.font = 'bold 54px sans-serif';
+  ctx.font = '900 54px sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(distText, 64, 50);
+  ctx.fillText(distText, 64, 53);
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
 }
 
-function createGantryBannerTexture(circuitTitle: string, accentHex: string): THREE.CanvasTexture {
+function createGantryBannerTexture(circuitTitle: string, accentHex: string, bgHex = '#0f172a'): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = 512;
   canvas.height = 64;
   const ctx = canvas.getContext('2d')!;
-  ctx.fillStyle = '#0f172a';
+  ctx.fillStyle = bgHex;
   ctx.fillRect(0, 0, 512, 64);
   ctx.fillStyle = accentHex;
   ctx.fillRect(0, 0, 512, 8);
   ctx.fillRect(0, 56, 512, 8);
   ctx.fillStyle = '#f8fafc';
-  ctx.font = 'italic 900 32px sans-serif';
+  ctx.font = 'italic 900 30px sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(circuitTitle, 256, 33);
+  ctx.fillText(circuitTitle, 256, 33, 470);
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
@@ -636,6 +676,35 @@ function buildTrackAsphaltEvolutionGeometry(track: RaceTrack): THREE.BufferGeome
  * Generates sculpted 3D terrain hills centered directly over the real GPS circuit footprint
  * while protecting the Suzuka figure-eight lower overpass road and sloped roadbeds from terrain clipping.
  */
+interface WaterBasinSpec {
+  kind: 'circle' | 'rect';
+  cx: number;
+  cz: number;
+  waterY: number;
+  radius?: number;
+  halfW?: number;
+  halfD?: number;
+}
+
+function getWaterBasinSpec(trackId: string): WaterBasinSpec | null {
+  if (trackId === 'MONACO') {
+    return { kind: 'rect', cx: -220, cz: 120, halfW: 380, halfD: 380, waterY: -1.6 };
+  }
+  if (trackId === 'SINGAPORE') {
+    return { kind: 'rect', cx: -340, cz: 260, halfW: 550, halfD: 550, waterY: -1.5 };
+  }
+  if (trackId === 'MELBOURNE') {
+    return { kind: 'circle', cx: -440, cz: 280, radius: 190, waterY: -0.8 };
+  }
+  if (trackId === 'MONTREAL') {
+    return { kind: 'circle', cx: 340, cz: 480, radius: 240, waterY: -1.2 };
+  }
+  if (trackId === 'INTERLAGOS') {
+    return { kind: 'circle', cx: -310, cz: 500, radius: 92, waterY: -10.5 };
+  }
+  return null;
+}
+
 function buildSculptedTerrainGeometry(track: RaceTrack): THREE.BufferGeometry {
   let minX = Infinity;
   let maxX = -Infinity;
@@ -659,6 +728,7 @@ function buildSculptedTerrainGeometry(track: RaceTrack): THREE.BufferGeometry {
   const hillGain =
     track.id === 'SPA' ? 58 : track.id === 'SUZUKA' ? 30 : track.id === 'MONZA' ? 20 : 12;
   const ov = track.def.overpassCrossover;
+  const waterSpec = getWaterBasinSpec(track.id);
 
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i);
@@ -683,6 +753,25 @@ function buildSculptedTerrainGeometry(track: RaceTrack): THREE.BufferGeometry {
     } else if (dist > 24) {
       y -= 0.16;
     }
+
+    if (waterSpec && dist > 30) {
+      let edgeDist = Infinity;
+      if (waterSpec.kind === 'circle' && waterSpec.radius !== undefined) {
+        edgeDist = Math.hypot(x - waterSpec.cx, z - waterSpec.cz) - waterSpec.radius;
+      } else if (waterSpec.kind === 'rect' && waterSpec.halfW !== undefined && waterSpec.halfD !== undefined) {
+        edgeDist = Math.max(
+          Math.abs(x - waterSpec.cx) - waterSpec.halfW,
+          Math.abs(z - waterSpec.cz) - waterSpec.halfD,
+        );
+      }
+      if (edgeDist < 28) {
+        const shoreBlend = 1 - Math.max(0, Math.min(1, (edgeDist + 10) / 38));
+        const trackEdgeBlend = Math.min(1, (dist - 30) / 22);
+        const basinY = waterSpec.waterY - 1.5;
+        y = y + (Math.min(y, basinY) - y) * shoreBlend * trackEdgeBlend;
+      }
+    }
+
     pos.setY(i, y);
   }
   geo.computeVertexNormals();
@@ -701,8 +790,10 @@ export function buildGrandPrixWorld(
   // Per-Circuit Sky + Atmospheric Horizon Fog + Sculpted 3-Point Rig
   const isNightCircuit = track.id === 'SINGAPORE';
   const isTwilightCircuit = track.id === 'ABUDHABI';
+  scene.background = isNightCircuit ? new THREE.Color(0x050914) : null;
   const sky = new Sky();
   sky.scale.setScalar(5600);
+  sky.visible = !isNightCircuit;
   root.add(sky);
   const skyUniforms = sky.material.uniforms;
   skyUniforms['turbidity'].value = track.meta.skyTurbidity;
@@ -724,7 +815,8 @@ export function buildGrandPrixWorld(
       : track.id === 'SPA'
         ? 0xb7cadc
         : 0xcbd9e8;
-  scene.fog = new THREE.FogExp2(fogHex, isNightCircuit ? 0.00065 : 0.00055);
+  const baseFogDensity = isNightCircuit ? 0.00065 : 0.00055;
+  scene.fog = new THREE.FogExp2(fogHex, baseFogDensity);
 
   const hemi = new THREE.HemisphereLight(
     isNightCircuit ? 0x3b4d6b : isTwilightCircuit ? 0xc084fc : 0xd4e7ff,
@@ -899,9 +991,9 @@ export function buildGrandPrixWorld(
           ? '#2563eb'
           : '#e11d48';
   const bannerMat = new THREE.MeshStandardMaterial({
-    map: createGantryBannerTexture(`${track.meta.name} GRAND PRIX`, accentBannerHex),
-    roughness: 0.4,
-    metalness: 0.2,
+    map: createGantryBannerTexture(`ROLEX · ${track.meta.name} GRAND PRIX`, accentBannerHex, '#064e3b'),
+    roughness: 0.38,
+    metalness: 0.22,
   });
 
   for (const side of [-1, 1]) {
@@ -1008,21 +1100,29 @@ export function buildGrandPrixWorld(
     root.add(endLine);
   }
 
-  // Braking Distance Marker Boards (150m, 100m, 50m)
+  // Braking Distance Marker Boards (150m, 100m, 50m) with mounting posts
   const boardMats = [
     new THREE.MeshBasicMaterial({ map: createBrakingBoardTexture('150') }),
     new THREE.MeshBasicMaterial({ map: createBrakingBoardTexture('100') }),
     new THREE.MeshBasicMaterial({ map: createBrakingBoardTexture('50') }),
   ];
-  const boardGeo = new THREE.BoxGeometry(1.5, 1.05, 0.14);
+  const boardGeo = new THREE.BoxGeometry(1.55, 1.08, 0.14);
+  const boardPostGeo = new THREE.BoxGeometry(0.14, 1.25, 0.14);
   for (const bzT of track.brakingZoneTs) {
-    [130, 88, 44].forEach((mBack, idx) => {
+    [135, 90, 45].forEach((mBack, idx) => {
       const sampleT = ((bzT - mBack / track.totalLength) % 1 + 1) % 1;
       const s = track.getSampleAtT(sampleT);
+      const sideSign = -1;
+      const bx = s.x + s.nx * sideSign * (TRACK_HALF_WIDTH + 3.2);
+      const bz = s.z + s.nz * sideSign * (TRACK_HALF_WIDTH + 3.2);
+      const yaw = Math.atan2(s.tx, s.tz);
       const board = new THREE.Mesh(boardGeo, boardMats[idx]);
-      board.position.set(s.x - s.nx * (TRACK_HALF_WIDTH + 2.6), s.y + 1.15, s.z - s.nz * (TRACK_HALF_WIDTH + 2.6));
-      board.rotation.y = Math.atan2(s.tx, s.tz);
-      root.add(board);
+      board.position.set(bx, s.y + 1.28, bz);
+      board.rotation.y = yaw;
+      const post = new THREE.Mesh(boardPostGeo, steelMat);
+      post.position.set(bx, s.y + 0.52, bz);
+      post.rotation.y = yaw;
+      root.add(board, post);
     });
   }
 
@@ -1057,14 +1157,14 @@ export function buildGrandPrixWorld(
   // Local coordinates relative to pitBox: -X is left paddock side (+nx = -cos/sin; actually boxNx = -hz, so -boxNx is +X local? Wait: rotation.y = theta maps local +Z to fwd(sin,cos) and local +X to (cos, -sin) = -nx!! So local +X IS paddock left side!)
   const bldgOffsetX = 12; // 12m into local +X paddock side (-boxNx)
   const pitBuilding = new THREE.Mesh(
-    new THREE.BoxGeometry(10, 8.8, 126),
+    new THREE.BoxGeometry(10, 10.0, 126),
     new THREE.MeshStandardMaterial({
       color: track.id === 'SILVERSTONE' ? 0x334155 : 0x1b212c,
       roughness: 0.46,
       metalness: 0.48,
     }),
   );
-  pitBuilding.position.set(bldgOffsetX, 4.4, 0);
+  pitBuilding.position.set(bldgOffsetX, 3.8, 0);
   pitBuilding.castShadow = true;
   pitBuilding.receiveShadow = true;
   pitComplexGroup.add(pitBuilding);
@@ -1080,8 +1180,8 @@ export function buildGrandPrixWorld(
   glassBand.position.set(bldgOffsetX - 5.1, 6.3, 0);
   pitComplexGroup.add(glassBand);
 
-  const controlTowerBase = new THREE.Mesh(new THREE.BoxGeometry(7.2, 18.5, 7.2), steelMat);
-  controlTowerBase.position.set(bldgOffsetX + 3.5, 9.25, -62);
+  const controlTowerBase = new THREE.Mesh(new THREE.BoxGeometry(7.2, 19.7, 7.2), steelMat);
+  controlTowerBase.position.set(bldgOffsetX + 3.5, 8.65, -62);
   controlTowerBase.castShadow = true;
   const controlTowerCab = new THREE.Mesh(new THREE.BoxGeometry(9.6, 3.8, 9.6), paddockGlassMat);
   controlTowerCab.position.set(bldgOffsetX + 3.5, 19.6, -62);
@@ -1120,6 +1220,26 @@ export function buildGrandPrixWorld(
     pitRoofTrim.rotation.z = -0.14;
   }
   pitComplexGroup.add(pitRoofTrim);
+
+  // Paddock Roof Track-Facing Real F1 Sponsor Fascia Billboards
+  const fasciaSponsors: Array<[string, string, string, string, string]> = [
+    ['FORMULA 1', '#0f172a', '#f8fafc', '#e11d48', '2026 WORLD CHAMPIONSHIP'],
+    ['PIRELLI', '#111827', '#facc15', '#dc2626', 'OFFICIAL TYRE SUPPLIER'],
+    ['aramco', '#064e3b', '#f8fafc', '#14b8a6', 'GLOBAL PARTNER'],
+    ['ROLEX', '#052e16', '#facc15', '#eab308', 'OFFICIAL TIMEPIECE'],
+  ];
+  for (let fi = 0; fi < fasciaSponsors.length; fi++) {
+    const [brand, bg, fg, acc, sub] = fasciaSponsors[fi];
+    const fMat = new THREE.MeshStandardMaterial({
+      map: createTrackSponsorBoardTexture(brand, bg, fg, acc, maxAniso, sub),
+      roughness: 0.36,
+      metalness: 0.18,
+    });
+    const fMesh = new THREE.Mesh(new THREE.PlaneGeometry(26, 2.2), fMat);
+    fMesh.position.set(bldgOffsetX - 5.2, 8.2, -42 + fi * 28);
+    fMesh.rotation.y = -Math.PI / 2;
+    pitComplexGroup.add(fMesh);
+  }
 
   // Pit Exit Bollards + Light Gantry
   const pitExitPt = track.pitSamples[track.pitSamples.length - 8];
@@ -1214,8 +1334,13 @@ export function buildGrandPrixWorld(
   );
   root.add(barrierRight, barrierLeft);
 
-  // Continuous FIA Pit Wall separating main straight from Pit Lane (`pitSamples[14 .. pitSamples.length - 14]`)
-  const pitWallSamples = track.pitSamples.slice(14, track.pitSamples.length - 14);
+  // Continuous FIA Pit Wall separating main straight from Pit Lane, strictly outside track + kerb
+  const pitWallSamples = track.pitSamples.filter((ps) => {
+    const wx = ps.x + ps.nx * PIT_HALF_WIDTH;
+    const wz = ps.z + ps.nz * PIT_HALF_WIDTH;
+    const proj = track.projectOntoTrack(wx, wz);
+    return ps.t >= 0.16 && ps.t <= 0.84 && proj.absDist >= TRACK_HALF_WIDTH + KERB_WIDTH + 0.15;
+  });
   if (pitWallSamples.length > 6) {
     const pitWallLeft = new THREE.Mesh(
       buildRibbonGeometry(pitWallSamples, PIT_HALF_WIDTH, PIT_HALF_WIDTH + 0.65, 0.55, false, false),
@@ -1260,8 +1385,8 @@ export function buildGrandPrixWorld(
     const yaw = Math.atan2(s.tx, s.tz) + (side > 0 ? Math.PI : 0);
     stand.rotation.y = yaw;
     const len = standT === 0.986 || standT === 0.012 ? 78 : 48;
-    const base = new THREE.Mesh(new THREE.BoxGeometry(10, 5.2, len), standMat);
-    base.position.y = 2.6;
+    const base = new THREE.Mesh(new THREE.BoxGeometry(10, 6.4, len), standMat);
+    base.position.y = 2.0;
     base.castShadow = true;
     const tier1 = new THREE.Mesh(new THREE.BoxGeometry(3.2, 1.8, len - 2), tierMat);
     tier1.position.set(2.4, 3.6, 0);
@@ -1313,17 +1438,58 @@ export function buildGrandPrixWorld(
     root.add(crowdInst);
   }
 
-  // Secondary Overhead GP Sponsor Bridges
-  const sponsorBannerMat1 = new THREE.MeshStandardMaterial({
-    map: createGantryBannerTexture('PIRELLI · FORMULA 1 2025', '#eab308'),
-    roughness: 0.4,
-  });
-  const sponsorBannerMat2 = new THREE.MeshStandardMaterial({
-    map: createGantryBannerTexture(`${track.meta.name} · WORLD CHAMPIONSHIP`, '#e11d48'),
-    roughness: 0.4,
-  });
-  [0.24, 0.58, 0.88].forEach((bt, idx) => {
+  // Real F1 Sponsor Trackside Barrier Hoarding Billboards (always upright & facing drivers)
+  const trackSponsorConfigs: Array<[string, string, string, string, string]> = [
+    ['PIRELLI', '#0f172a', '#facc15', '#dc2626', 'POWER IS NOTHING WITHOUT CONTROL'],
+    ['aramco', '#064e3b', '#f8fafc', '#2dd4bf', 'FORMULA 1 GLOBAL PARTNER'],
+    ['ROLEX', '#052e16', '#facc15', '#eab308', 'OFFICIAL TIMEPIECE'],
+    ['DHL', '#facc15', '#dc2626', '#dc2626', 'OFFICIAL LOGISTICS PARTNER'],
+    ['QATAR AIRWAYS', '#4c0519', '#f8fafc', '#f43f5e', 'OFFICIAL AIRLINE PARTNER'],
+    ['AWS', '#0f172a', '#f8fafc', '#f97316', 'OFFICIAL CLOUD PROVIDER'],
+    ['Lenovo', '#b91c1c', '#f8fafc', '#0f172a', 'OFFICIAL TECHNOLOGY PARTNER'],
+    ['CRYPTO.COM', '#0c1638', '#38bdf8', '#2563eb', 'FORMULA 1 PARTNER'],
+  ];
+  const sponsorBoardMats = trackSponsorConfigs.map(
+    ([brand, bg, fg, acc, sub]) =>
+      new THREE.MeshStandardMaterial({
+        map: createTrackSponsorBoardTexture(brand, bg, fg, acc, maxAniso, sub),
+        roughness: 0.42,
+        metalness: 0.14,
+      }),
+  );
+  const trackBoardGeo = new THREE.PlaneGeometry(11.5, 2.1);
+  const trackBoardCount = 34;
+  for (let i = 0; i < trackBoardCount; i++) {
+    const bt = (0.025 + i / trackBoardCount) % 1;
     const s = track.getSampleAtT(bt);
+    const side: -1 | 1 = i % 2 === 0 ? 1 : -1;
+    const dist = 17.8;
+    const bx = s.x + s.nx * side * dist;
+    const bz = s.z + s.nz * side * dist;
+    if (
+      (side < 0 && isPitCorridorSample(s)) ||
+      isNearPitLane(bx, bz, 15) ||
+      isCrossoverSample(s)
+    ) {
+      continue;
+    }
+    const board = new THREE.Mesh(trackBoardGeo, sponsorBoardMats[i % sponsorBoardMats.length]);
+    board.position.set(bx, s.y + 1.55, bz);
+    board.rotation.y = Math.atan2(-s.nx * side, -s.nz * side);
+    root.add(board);
+  }
+
+  // Real F1 Sponsor Overhead Bridges Around the Circuit
+  const bridgeSpecs: Array<{ t: number; title: string; accent: string; bg: string }> = [
+    { t: 0.14, title: 'PIRELLI · P ZERO', accent: '#facc15', bg: '#0f172a' },
+    { t: 0.28, title: 'aramco · GLOBAL PARTNER', accent: '#14b8a6', bg: '#064e3b' },
+    { t: 0.44, title: 'ROLEX · OFFICIAL TIMEPIECE', accent: '#eab308', bg: '#052e16' },
+    { t: 0.59, title: 'DHL · OFFICIAL LOGISTICS', accent: '#dc2626', bg: '#854d0e' },
+    { t: 0.74, title: 'QATAR AIRWAYS · FORMULA 1', accent: '#fb7185', bg: '#4c0519' },
+    { t: 0.89, title: 'AWS · POWERED BY AWS', accent: '#f97316', bg: '#0f172a' },
+  ];
+  bridgeSpecs.forEach((b) => {
+    const s = track.getSampleAtT(b.t);
     const bridgeGrp = new THREE.Group();
     bridgeGrp.position.set(s.x, s.y, s.z);
     bridgeGrp.rotation.y = Math.atan2(s.tx, s.tz);
@@ -1332,9 +1498,14 @@ export function buildGrandPrixWorld(
       post.position.set(side * (TRACK_HALF_WIDTH + 2.5), 3.6, 0);
       bridgeGrp.add(post);
     }
+    const mat = new THREE.MeshStandardMaterial({
+      map: createGantryBannerTexture(b.title, b.accent, b.bg),
+      roughness: 0.36,
+      metalness: 0.18,
+    });
     const span = new THREE.Mesh(
-      new THREE.BoxGeometry(TRACK_HALF_WIDTH * 2 + 5.8, 1.35, 0.7),
-      idx % 2 === 0 ? sponsorBannerMat1 : sponsorBannerMat2,
+      new THREE.BoxGeometry(TRACK_HALF_WIDTH * 2 + 5.8, 1.45, 0.75),
+      mat,
     );
     span.position.y = 6.6;
     bridgeGrp.add(span);
@@ -1382,8 +1553,8 @@ export function buildGrandPrixWorld(
     stationGrp.add(deck);
     for (const pxOff of [-1.2, 1.2]) {
       for (const pzOff of [-1.0, 1.0]) {
-        const leg = new THREE.Mesh(new THREE.BoxGeometry(0.16, 1.65, 0.16), steelMat);
-        leg.position.set(pxOff, 0.825, pzOff);
+        const leg = new THREE.Mesh(new THREE.BoxGeometry(0.16, 2.45, 0.16), steelMat);
+        leg.position.set(pxOff, 0.425, pzOff);
         stationGrp.add(leg);
       }
     }
@@ -1726,21 +1897,16 @@ export function buildGrandPrixWorld(
     root.add(hotelGrp);
   } else if (track.id === 'MELBOURNE' || track.id === 'MONTREAL' || track.id === 'INTERLAGOS') {
     // Iconic Circuit Lake / River Feature inside / adjacent to the Circuit
+    const lakeSpec = getWaterBasinSpec(track.id)!;
     const lakeMat = new THREE.MeshPhysicalMaterial({
       color: track.id === 'MELBOURNE' ? 0x0284c7 : 0x0369a1,
       roughness: 0.16,
       metalness: 0.2,
       clearcoat: 0.85,
     });
-    const lake = new THREE.Mesh(new THREE.CircleGeometry(track.id === 'MONTREAL' ? 280 : 190, 32), lakeMat);
+    const lake = new THREE.Mesh(new THREE.CircleGeometry(lakeSpec.radius ?? 190, 32), lakeMat);
     lake.rotation.x = -Math.PI / 2;
-    if (track.id === 'MELBOURNE') {
-      lake.position.set(-440, -0.8, 280);
-    } else if (track.id === 'MONTREAL') {
-      lake.position.set(160, -1.2, 480);
-    } else {
-      lake.position.set(-380, -17.5, 420);
-    }
+    lake.position.set(lakeSpec.cx, lakeSpec.waterY, lakeSpec.cz);
     root.add(lake);
   } else if (track.id === 'REDBULLRING') {
     // Styrian Alpine Mountain Backdrop & Iconic Red Bull Arch Silhouette
@@ -1952,10 +2118,12 @@ export function buildGrandPrixWorld(
   }
   root.add(rainMesh);
 
-  const baseFogColor = new THREE.Color(track.id === 'SPA' ? 0xb7cadc : 0xcbd9e8);
-  const stormFogColor = new THREE.Color(0x526175);
+  const baseFogColor = new THREE.Color(fogHex);
+  const stormFogColor = new THREE.Color(isNightCircuit ? 0x050811 : isTwilightCircuit ? 0x1b1526 : 0x526175);
   const fogWorkColor = new THREE.Color();
   const baseTurbidity = track.meta.skyTurbidity;
+  const baseKeyIntensity = keySun.intensity;
+  const baseHemiIntensity = hemi.intensity;
 
   const updateWeatherVisuals = (
     weather: WeatherState,
@@ -1979,13 +2147,13 @@ export function buildGrandPrixWorld(
     pitAsphaltMat.color.setRGB(wetShade * 0.94, wetShade * 0.97, wetShade * 1.03);
 
     skyUniforms['turbidity'].value = baseTurbidity + rain * 13.0 + wet * 3.0;
-    keySun.intensity = 2.05 - rain * 1.40;
-    hemi.intensity = 0.76 - rain * 0.22;
+    keySun.intensity = baseKeyIntensity * (1 - rain * 0.58);
+    hemi.intensity = baseHemiIntensity * (1 - rain * 0.25);
 
     if (scene.fog instanceof THREE.FogExp2) {
       fogWorkColor.copy(baseFogColor).lerp(stormFogColor, Math.min(1, rain * 0.88 + wet * 0.22));
       scene.fog.color.copy(fogWorkColor);
-      scene.fog.density = 0.00055 + rain * 0.0024;
+      scene.fog.density = baseFogDensity + rain * 0.0022;
     }
 
     const activeCount = rain > 0.03 ? Math.max(90, Math.floor(rain * RAIN_POOL)) : 0;
@@ -2105,14 +2273,31 @@ export function buildGrandPrixWorld(
   };
 
   const dispose = () => {
+    const disposedTextures = new Set<THREE.Texture>();
+    const disposeMaterial = (m: THREE.Material) => {
+      const std = m as THREE.MeshStandardMaterial;
+      for (const tex of [std.map, std.bumpMap, std.roughnessMap, std.emissiveMap, std.normalMap]) {
+        if (tex && !disposedTextures.has(tex)) {
+          disposedTextures.add(tex);
+          tex.dispose();
+        }
+      }
+      m.dispose();
+    };
+    for (const tex of Object.values(flagTextures)) {
+      if (tex && !disposedTextures.has(tex)) {
+        disposedTextures.add(tex);
+        tex.dispose();
+      }
+    }
     root.traverse((obj) => {
       const mesh = obj as THREE.Mesh;
       if (mesh.geometry) mesh.geometry.dispose();
       if (mesh.material) {
         if (Array.isArray(mesh.material)) {
-          mesh.material.forEach((m) => m.dispose());
+          mesh.material.forEach(disposeMaterial);
         } else {
-          mesh.material.dispose();
+          disposeMaterial(mesh.material);
         }
       }
     });

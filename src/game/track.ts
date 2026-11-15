@@ -848,6 +848,7 @@ export class RaceTrack {
     inPitBox: boolean;
     surface: SurfaceType;
     groundY: number;
+    slopeTy: number;
   } {
     const n = this.samples.length;
     let bestIdx = 0;
@@ -889,6 +890,17 @@ export class RaceTrack {
     const lateralOffset = dx * sample.nx + dz * sample.nz;
     const absDist = Math.abs(lateralOffset);
 
+    // Smooth longitudinal interpolation between adjacent track samples so elevation changes never step-jump
+    const longDot = dx * sample.tx + dz * sample.tz;
+    const neighborIdx = longDot >= 0 ? (bestIdx + 1) % n : (bestIdx - 1 + n) % n;
+    const neighbor = this.samples[neighborIdx];
+    const segX = neighbor.x - sample.x;
+    const segZ = neighbor.z - sample.z;
+    const segLenSq = segX * segX + segZ * segZ;
+    const segFrac = segLenSq > 1e-6 ? Math.max(0, Math.min(1, (dx * segX + dz * segZ) / segLenSq)) : 0;
+    const smoothTrackY = sample.y + (neighbor.y - sample.y) * segFrac;
+    const slopeTy = sample.ty + (neighbor.ty - sample.ty) * segFrac;
+
     let pitBestDistSq = Infinity;
     let pitBestIdx = 0;
     for (let i = 0; i < this.pitSamples.length; i++) {
@@ -907,14 +919,30 @@ export class RaceTrack {
     const pdz = z - pitSample.z;
     const pitLateralOffset = pdx * pitSample.nx + pdz * pitSample.nz;
     const pitAbsDist = Math.abs(pitLateralOffset);
+    const pitLongDot = pdx * pitSample.tx + pdz * pitSample.tz;
+    const pitNeighborIdx =
+      pitLongDot >= 0
+        ? Math.min(this.pitSamples.length - 1, pitBestIdx + 1)
+        : Math.max(0, pitBestIdx - 1);
+    const pitNeighbor = this.pitSamples[pitNeighborIdx];
+    const pSegX = pitNeighbor.x - pitSample.x;
+    const pSegZ = pitNeighbor.z - pitSample.z;
+    const pSegLenSq = pSegX * pSegX + pSegZ * pSegZ;
+    const pSegFrac = pSegLenSq > 1e-6 ? Math.max(0, Math.min(1, (pdx * pSegX + pdz * pSegZ) / pSegLenSq)) : 0;
+    const smoothPitY = pitSample.y + (pitNeighbor.y - pitSample.y) * pSegFrac;
+
+    const inDedicatedPitSection = pitSample.t >= 0.18 && pitSample.t <= 0.82;
+    const inPitEntryExitChute =
+      pitSample.t >= 0.06 &&
+      pitSample.t <= 0.94 &&
+      lateralOffset < -(TRACK_HALF_WIDTH - 0.15);
     const inPitLane =
-      pitSample.t >= 0.04 &&
-      pitSample.t <= 0.95 &&
+      (inDedicatedPitSection || inPitEntryExitChute) &&
       pitAbsDist <= PIT_HALF_WIDTH &&
       Math.hypot(pdx, pdz) <= PIT_HALF_WIDTH + 4;
 
     const distToBox = Math.hypot(x - this.pitBoxPos.x, z - this.pitBoxPos.z);
-    const inPitBox = inPitLane && distToBox <= 7.5;
+    const inPitBox = inPitLane && distToBox <= 9.0;
 
     let surface: SurfaceType = 'OFFTRACK';
     if (inPitLane) {
@@ -927,7 +955,7 @@ export class RaceTrack {
       surface = 'OFFTRACK';
     }
 
-    const groundY = inPitLane ? pitSample.y : sample.y;
+    const groundY = inPitLane ? smoothPitY : smoothTrackY;
 
     return {
       sample,
@@ -939,6 +967,7 @@ export class RaceTrack {
       inPitBox,
       surface,
       groundY,
+      slopeTy,
     };
   }
 

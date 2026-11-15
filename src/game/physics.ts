@@ -445,12 +445,14 @@ export function stepCarPhysics(
 
   const sens = Math.max(0.5, Math.min(2.0, input.steeringSensitivity ?? 1.25));
   const sensNorm = (sens - 0.5) / 1.5;
-  const baseMaxSteer = 0.24 + sensNorm * 0.30;
-  const speedRef = 26 + sensNorm * 46;
-  const maxSteer = baseMaxSteer / (1 + Math.pow(car.speed / speedRef, 1.25));
+  const baseMaxSteer = 0.28 + sensNorm * 0.24;
+  const speedRef = 22 + sensNorm * 32;
+  const maxSteer = baseMaxSteer / (1 + Math.pow(car.speed / speedRef, 1.52));
   const steerDir = vFwd < -0.5 ? -input.steer : input.steer;
   const targetSteer = steerDir * maxSteer;
-  const steerRate = (Math.abs(targetSteer) < 0.01 ? 17.5 : 12.2) * (0.65 + sensNorm * 0.95);
+  const returningToCenter = Math.abs(targetSteer) < 0.008;
+  const steerRate =
+    (returningToCenter ? 19.0 : car.speed > 55 ? 9.8 : 12.6) * (0.68 + sensNorm * 0.88);
   car.steerAngle += (targetSteer - car.steerAngle) * Math.min(1, steerRate * clampedDt);
 
   const spec = COMPOUND_SPECS[car.tyres.compound];
@@ -517,8 +519,8 @@ export function stepCarPhysics(
   const frontNormalForce = chassisMassKg * gAccel * 0.48;
   const rearNormalForce = chassisMassKg * gAccel * 0.52;
 
-  const latForceFront = -computePacejkaLateralFactor(alphaFront) * frontGrip * frontNormalForce * 1.92;
-  const latForceRear = -computePacejkaLateralFactor(alphaRear) * rearGrip * rearNormalForce * 2.10;
+  const latForceFront = -computePacejkaLateralFactor(alphaFront) * frontGrip * frontNormalForce * 2.04;
+  const latForceRear = -computePacejkaLateralFactor(alphaRear) * rearGrip * rearNormalForce * 2.22;
 
   let engineForce = 0;
   const pitCutoff = car.pitLimiter && vFwd >= PIT_LIMIT_SPEED_MS - 0.3;
@@ -534,8 +536,9 @@ export function stepCarPhysics(
     if (vFwd > 1.0) {
       const maxBrakeDecel = 30.0 * (1 + 0.38 * (downforceMult - 1)) * surfaceGrip;
       brakeForce = -chassisMassKg * maxBrakeDecel * car.brake;
-    } else {
-      brakeForce = -chassisMassKg * 6.5 * car.brake;
+    } else if (vFwd > -18.0) {
+      const reverseFade = Math.max(0, Math.min(1, (vFwd + 18.0) / 4.0));
+      brakeForce = -chassisMassKg * 6.5 * car.brake * reverseFade;
     }
   }
 
@@ -552,17 +555,21 @@ export function stepCarPhysics(
   const aLat = totalLatForce / chassisMassKg;
 
   const inertiaZ = chassisMassKg * 1.35;
-  const frontBiteScale = 0.85 + sensNorm * 0.45;
+  const frontBiteScale = 0.88 + sensNorm * 0.42;
+  const neutralStraightStab = Math.abs(input.steer) < 0.06 && car.speed > 12 ? 1.58 : 1.0;
   const yawTorque = (-latForceFront * halfWb * frontBiteScale + latForceRear * halfWb) * 1.08;
-  const yawDamping = -car.yawRate * (2.6 + car.speed * 0.062) * inertiaZ;
+  const yawDamping = -car.yawRate * (2.75 + car.speed * 0.064) * neutralStraightStab * inertiaZ;
 
   let nextVFwd = vFwd + aFwd * clampedDt;
   let nextVLat = vLat + aLat * clampedDt;
 
   const scrubGrip = Math.max(0.25, Math.min(1.15, surfaceGrip * ((rlGrip + rrGrip) * 0.5)));
-  const excessSlipRad = Math.max(0, Math.abs(bodySlipRad) - 0.14);
+  const excessSlipRad = Math.max(0, Math.abs(bodySlipRad) - 0.13);
+  const straightLateralSettle = Math.abs(input.steer) < 0.06 && Math.abs(vLat) < 5.0 ? 1.65 : 0;
   const lateralScrubDamp =
-    car.speed < 3.0 ? 12.0 : (0.85 + Math.min(4.2, excessSlipRad * 14.0)) * scrubGrip;
+    car.speed < 3.0
+      ? 12.0
+      : (1.05 + straightLateralSettle + Math.min(4.6, excessSlipRad * 15.0)) * scrubGrip;
   nextVLat *= Math.exp(-lateralScrubDamp * clampedDt);
 
   if (car.pitLimiter && nextVFwd > PIT_LIMIT_SPEED_MS) {
@@ -635,11 +642,11 @@ export function stepCarPhysics(
 
   car.longitudinalG = aFwd / gAccel;
   car.lateralG = aLat / gAccel;
-  const slopePitch = -Math.asin(Math.max(-0.45, Math.min(0.45, postProj.sample.ty || 0)));
+  const slopePitch = -Math.asin(Math.max(-0.45, Math.min(0.45, postProj.slopeTy || 0)));
   const targetPitch = slopePitch + Math.max(-0.032, Math.min(0.032, -car.longitudinalG * 0.008));
   const targetRoll = Math.max(-0.014, Math.min(0.014, -car.lateralG * 0.0042));
-  car.pitch += (targetPitch - car.pitch) * Math.min(1, 12 * clampedDt);
-  car.roll += (targetRoll - car.roll) * Math.min(1, 12 * clampedDt);
+  car.pitch += (targetPitch - car.pitch) * Math.min(1, 14 * clampedDt);
+  car.roll += (targetRoll - car.roll) * Math.min(1, 14 * clampedDt);
 
   if (nextVFwd < -0.5) {
     car.gear = 0;
@@ -739,7 +746,7 @@ export function stepPitStopState(
   }
 
   if (!pit.active) {
-    if (!pit.boxServicedThisVisit && car.inPitBox && car.speed < 10.5) {
+    if (!pit.boxServicedThisVisit && car.inPitBox && car.speed < 13.5) {
       pit.active = true;
       pit.phase = 'JACKING';
       pit.timer = 0;

@@ -130,6 +130,27 @@ export class F1GameEngine {
   private inputTelemetry: InputTelemetryPoint[] = [];
   private inputSampleTimer = 0;
   private lastSteerInput = 0;
+  private shapedKeySteer = 0;
+  private camSpeedDist = 7.05;
+  private physicsAccum = 0;
+  private prevPlayerPose = {
+    x: 0,
+    y: 0,
+    z: 0,
+    heading: 0,
+    pitch: 0,
+    roll: 0,
+    steerAngle: 0,
+    wheelSpin: 0,
+  };
+  private prevRivalPoses: Array<{
+    x: number;
+    y: number;
+    z: number;
+    heading: number;
+    wheelSpin: number;
+    steerVisual: number;
+  }> = [];
 
   private frameId = 0;
   private lastFrameTs = 0;
@@ -335,11 +356,17 @@ export class F1GameEngine {
       isPlayer: true,
       carNumber: driver.carNumber,
       helmetColor: driver.helmetColor,
+      titleSponsor: team.titleSponsor,
+      secondarySponsor: team.secondarySponsor,
+      rearWingSponsor: team.rearWingSponsor,
+      driverCode: driver.driverCode,
+      maxAniso: this.maxAniso,
     });
     this.scene.add(this.playerVisual.root);
 
     this.rivals = createAiRivals(this.activeTrack, this.activeTeamId, this.activeDriverSlot);
     this.rivalVisuals = this.rivals.map((r) => {
+      const rTeam = F1_TEAM_MAP[r.teamId];
       const vis = buildF1CarModel({
         primaryColor: r.teamColor,
         accentColor: r.accentColor,
@@ -347,6 +374,11 @@ export class F1GameEngine {
         isPlayer: false,
         carNumber: r.carNumber,
         helmetColor: r.helmetColor,
+        titleSponsor: rTeam?.titleSponsor,
+        secondarySponsor: rTeam?.secondarySponsor,
+        rearWingSponsor: rTeam?.rearWingSponsor,
+        driverCode: r.shortName,
+        maxAniso: this.maxAniso,
       });
       this.scene.add(vis.root);
       return vis;
@@ -412,8 +444,7 @@ export class F1GameEngine {
   }
 
   toggleMute(): void {
-    const muted = this.audio.toggleMute();
-    raceEngineer.setMuted(muted);
+    this.audio.toggleMute();
     this.pushHudSnapshot(true);
   }
 
@@ -462,6 +493,7 @@ export class F1GameEngine {
     }
     this.keysHeld.clear();
     this.justPressed.clear();
+    this.phase = 'playing';
     this.resetSimulation(compound, skipCountdown);
     this.setPhase('playing');
   }
@@ -517,6 +549,9 @@ export class F1GameEngine {
     this.prevLightsLit = 0;
     this.slipstreamActive = false;
     this.lastSteerInput = 0;
+    this.shapedKeySteer = 0;
+    this.camSpeedDist = 7.05;
+    this.physicsAccum = 0;
     this.inputTelemetry = [];
     this.inputSampleTimer = 0;
     this.weather = createInitialWeatherState(this.activeTrackId);
@@ -526,7 +561,8 @@ export class F1GameEngine {
     this.evoMeshAccum = 0;
     this.aiIncidentTimer = 18;
     raceEngineer.resetSession();
-    raceEngineer.setMuted(this.audio.isMuted());
+    raceEngineer.setEnabled(false);
+    raceEngineer.setMuted(true);
 
     this.world.updateWeatherVisuals(this.weather, 0, 0, 0, 0.016);
     this.world.updateMarshals(this.flagEvents, 0);
@@ -622,36 +658,79 @@ export class F1GameEngine {
       const rightX = -dirZ / dirLen;
       const rightZ = dirX / dirLen;
       _camCurrLook.set(focusX - rightX * 1.15, focusY, focusZ - rightZ * 1.15);
+      this.camera.position.copy(_camCurrPos);
+      this.camera.lookAt(_camCurrLook);
     } else {
-      _camCurrPos.set(
-        playerGrid.x - Math.sin(playerGrid.heading) * 7.4,
-        playerGrid.y + 2.65,
-        playerGrid.z - Math.cos(playerGrid.heading) * 7.4,
-      );
-      _camCurrLook.set(
-        playerGrid.x + Math.sin(playerGrid.heading) * 14,
-        playerGrid.y + 1.0,
-        playerGrid.z + Math.cos(playerGrid.heading) * 14,
-      );
+      this.updateCamera(10, this.playerCar.x, this.playerCar.y, this.playerCar.z, this.playerCar.heading);
     }
-    this.camera.position.copy(_camCurrPos);
-    this.camera.lookAt(_camCurrLook);
+    this.snapshotPrevPoses();
+  }
+
+  private snapshotPrevPoses(): void {
+    if (!this.playerCar) return;
+    this.prevPlayerPose.x = this.playerCar.x;
+    this.prevPlayerPose.y = this.playerCar.y;
+    this.prevPlayerPose.z = this.playerCar.z;
+    this.prevPlayerPose.heading = this.playerCar.heading;
+    this.prevPlayerPose.pitch = this.playerCar.pitch;
+    this.prevPlayerPose.roll = this.playerCar.roll;
+    this.prevPlayerPose.steerAngle = this.playerCar.steerAngle;
+    this.prevPlayerPose.wheelSpin = this.wheelSpinAccum;
+
+    while (this.prevRivalPoses.length < this.rivals.length) {
+      this.prevRivalPoses.push({ x: 0, y: 0, z: 0, heading: 0, wheelSpin: 0, steerVisual: 0 });
+    }
+    for (let i = 0; i < this.rivals.length; i++) {
+      const r = this.rivals[i];
+      const p = this.prevRivalPoses[i];
+      p.x = r.x;
+      p.y = r.y;
+      p.z = r.z;
+      p.heading = r.heading;
+      p.wheelSpin = r.wheelAngle;
+      p.steerVisual = r.steerVisual;
+    }
   }
 
   private startLoop(): void {
+    const FIXED_DT = 1 / 120;
     this.lastFrameTs = performance.now();
     const tick = (now?: number) => {
       if (this.destroyed) return;
       const current = typeof now === 'number' ? now : performance.now();
       const rawDt = Math.max(0.001, (current - this.lastFrameTs) / 1000);
       this.lastFrameTs = current;
+      const frameDt = Math.min(rawDt, 0.05);
 
-      const totalStep = Math.min(rawDt, 0.2);
-      const steps = Math.max(1, Math.ceil(totalStep / 0.05));
-      const subDt = totalStep / steps;
-      for (let s = 0; s < steps; s++) {
-        this.update(subDt, current, s === 0 ? rawDt : 0);
+      if (this.phase === 'playing' && this.raceProgress.startCountdown <= 0 && this.hitstopTimer <= 0) {
+        this.physicsAccum += frameDt;
+        let subCount = 0;
+        while (this.physicsAccum >= FIXED_DT && subCount < 8) {
+          this.snapshotPrevPoses();
+          this.stepRaceSimulation(FIXED_DT);
+          this.physicsAccum -= FIXED_DT;
+          this.justPressed.clear();
+          subCount++;
+          if (this.phase !== 'playing') {
+            this.physicsAccum = 0;
+            break;
+          }
+        }
+        if (subCount >= 8 && this.physicsAccum >= FIXED_DT) {
+          this.physicsAccum = 0;
+        }
+        if (this.phase === 'playing') {
+          const alpha = Math.max(0, Math.min(1, this.physicsAccum / FIXED_DT));
+          this.syncRaceVisualsAndCamera(frameDt, alpha, current);
+        } else {
+          this.updateNonRaceFrame(frameDt, current, rawDt);
+        }
+      } else {
+        this.physicsAccum = 0;
+        this.snapshotPrevPoses();
+        this.updateNonRaceFrame(frameDt, current, rawDt);
       }
+
       this.renderer.render(this.scene, this.camera);
 
       if (this.isSoftwareGl) {
@@ -661,7 +740,8 @@ export class F1GameEngine {
       }
     };
 
-    this.update(0.016, this.lastFrameTs, 0.016);
+    this.snapshotPrevPoses();
+    this.updateNonRaceFrame(0.016, this.lastFrameTs, 0.016);
     this.renderer.render(this.scene, this.camera);
 
     if (this.isSoftwareGl) {
@@ -688,13 +768,10 @@ export class F1GameEngine {
     this.frameId = window.setTimeout(poll, 5);
   }
 
-  private update(dt: number, nowMs: number, wallDt = dt): void {
+  private updateNonRaceFrame(dt: number, nowMs: number, wallDt = dt): void {
     this.simTime += dt;
     this.cameraTrauma = Math.max(0, this.cameraTrauma - 1.8 * dt);
     this.world.updateEnvironment(dt, this.playerCar.x, this.playerCar.z);
-    if (this.phase === 'playing' && this.raceProgress.startCountdown <= 0) {
-      stepWeatherState(this.weather, dt, this.activeTrackId, this.raceProgress.totalRaceTime, this.weatherManualOverride);
-    }
     this.world.updateWeatherVisuals(this.weather, this.playerCar.x, this.playerCar.y, this.playerCar.z, dt);
     this.world.updateMarshals(this.flagEvents, this.simTime);
 
@@ -731,11 +808,16 @@ export class F1GameEngine {
         const h = this.podiumRig.anchorHeading;
         const orbitYaw = h + Math.sin(this.simTime * 0.32) * 0.42;
         _camTargetPos.set(
-          anchor.x + Math.sin(orbitYaw) * 9.5,
-          anchor.y + 3.4,
-          anchor.z + Math.cos(orbitYaw) * 9.5,
+          anchor.x + Math.sin(orbitYaw) * 10.8,
+          anchor.y + 3.6,
+          anchor.z + Math.cos(orbitYaw) * 10.8,
         );
-        _camTargetLook.set(anchor.x, anchor.y + 2.0, anchor.z);
+        const dirX = anchor.x - _camTargetPos.x;
+        const dirZ = anchor.z - _camTargetPos.z;
+        const dirLen = Math.hypot(dirX, dirZ) || 1;
+        const rightX = -dirZ / dirLen;
+        const rightZ = dirX / dirLen;
+        _camTargetLook.set(anchor.x - rightX * 2.4, anchor.y + 2.0, anchor.z - rightZ * 2.4);
         const damp = 1 - Math.exp(-3.5 * dt);
         _camCurrPos.lerp(_camTargetPos, damp);
         _camCurrLook.lerp(_camTargetLook, damp);
@@ -754,7 +836,7 @@ export class F1GameEngine {
     if (this.hitstopTimer > 0) {
       this.hitstopTimer -= dt;
       this.world.updateParticles(dt);
-      this.updateCamera(dt);
+      this.updateCamera(dt, this.playerCar.x, this.playerCar.y, this.playerCar.z, this.playerCar.heading);
       this.justPressed.clear();
       return;
     }
@@ -783,14 +865,22 @@ export class F1GameEngine {
       this.playerCar.throttle = revThrottle;
       this.playerCar.rpm = 5400 + revThrottle * 6200;
       this.audio.updateContinuous(true, this.playerCar.rpm, revThrottle, 0, false, 0, false);
-      this.updateCamera(dt);
+      this.updateCamera(dt, this.playerCar.x, this.playerCar.y, this.playerCar.z, this.playerCar.heading);
       this.justPressed.clear();
       if (nowMs - this.lastHudPush > 65) {
         this.pushHudSnapshot();
         this.lastHudPush = nowMs;
       }
-      return;
     }
+  }
+
+  private stepRaceSimulation(dt: number): void {
+    this.simTime += dt;
+    this.cameraTrauma = Math.max(0, this.cameraTrauma - 1.8 * dt);
+    this.world.updateEnvironment(dt, this.playerCar.x, this.playerCar.z);
+    stepWeatherState(this.weather, dt, this.activeTrackId, this.raceProgress.totalRaceTime, this.weatherManualOverride);
+    this.world.updateWeatherVisuals(this.weather, this.playerCar.x, this.playerCar.y, this.playerCar.z, dt);
+    this.world.updateMarshals(this.flagEvents, this.simTime);
 
     for (let i = 0; i < 5; i++) {
       const mat = this.world.startLights[i].material as THREE.MeshStandardMaterial;
@@ -813,7 +903,24 @@ export class F1GameEngine {
 
     const throttle = gp ? Math.max(keyThrottle, gp.throttle) : keyThrottle;
     const brake = gp ? Math.max(keyBrake, gp.brake) : keyBrake;
-    const steer = gp && Math.abs(gp.steer) > 0.05 ? gp.steer : keySteer;
+    if (gp && Math.abs(gp.steer) > 0.05) {
+      this.shapedKeySteer = gp.steer;
+    } else {
+      const spd = this.playerCar.speed;
+      const isReleasing = keySteer === 0 || keySteer * this.shapedKeySteer < 0;
+      const shapeRate = isReleasing
+        ? 14.5
+        : spd > 65
+          ? 4.2
+          : spd > 38
+            ? 6.4
+            : 9.2;
+      this.shapedKeySteer += (keySteer - this.shapedKeySteer) * Math.min(1, shapeRate * dt);
+      if (keySteer === 0 && Math.abs(this.shapedKeySteer) < 0.01) {
+        this.shapedKeySteer = 0;
+      }
+    }
+    const steer = gp && Math.abs(gp.steer) > 0.05 ? gp.steer : this.shapedKeySteer;
     this.lastSteerInput = steer;
     const ers =
       this.keysHeld.has('ShiftLeft') ||
@@ -900,7 +1007,6 @@ export class F1GameEngine {
         this.fastestStop = this.pitState.lastStopDuration;
       }
       this.audio.playBeep(920, 0.16, 0.25);
-      raceEngineer.speak('Box complete. Push now on fresh tyres.', 'PIT', true);
     }
 
     this.world.pitBoxHighlightMat.emissiveIntensity =
@@ -1015,66 +1121,64 @@ export class F1GameEngine {
     }
     this.world.updateParticles(dt);
 
-    const standingsBefore = this.updateRaceProgress(projection.sample.t, dt);
+    this.updateRaceProgress(projection.sample.t, dt);
     this.recordStintTelemetry(dt);
     this.recordInputTelemetry(dt);
 
-    // Context-aware Race Engineer Telemetry Evaluation
-    if (this.phase === 'playing') {
-      const playerIdx = standingsBefore.findIndex((s) => s.isPlayer);
-      const ahead = playerIdx > 0 ? standingsBefore[playerIdx - 1] : null;
-      const behind = playerIdx >= 0 && playerIdx < standingsBefore.length - 1 ? standingsBefore[playerIdx + 1] : null;
-      const playerRow = playerIdx >= 0 ? standingsBefore[playerIdx] : null;
-      raceEngineer.stepTelemetry({
-        simTime: this.raceProgress.totalRaceTime,
-        lap: this.raceProgress.lap,
-        totalLaps: this.raceProgress.totalLaps,
-        drsAvailable: this.playerCar.drsAvailable,
-        drsOpen: this.playerCar.drsOpen,
-        avgTyreCondition: getAverageTyreCondition(this.playerCar.tyres),
-        pitRequested: this.pitState.requested,
-        inPitLane: this.playerCar.inPitLane,
-        weatherCondition: this.weather.condition,
-        trackWetness: this.weather.trackWetness,
-        currentCompound: this.playerCar.tyres.compound,
-        aheadCarName: ahead ? ahead.shortName : null,
-        aheadGapSec: ahead && playerRow ? Math.max(0, playerRow.gapSeconds - ahead.gapSeconds) : null,
-        behindCarName: behind ? behind.shortName : null,
-        behindGapSec: behind && playerRow ? Math.max(0, behind.gapSeconds - playerRow.gapSeconds) : null,
-        activeFlagStatus: this.flagEvents.activeBanner?.status ?? null,
-      });
-    }
-
     this.wheelSpinAccum += (this.playerCar.speed / 0.35) * dt;
+  }
+
+  private lerpAngle(a: number, b: number, t: number): number {
+    return a + Math.atan2(Math.sin(b - a), Math.cos(b - a)) * t;
+  }
+
+  private syncRaceVisualsAndCamera(frameDt: number, alpha: number, nowMs: number): void {
+    const isWet = this.weather.trackWetness > 0.14 || this.weather.rainIntensity > 0.08;
+    const rx = this.prevPlayerPose.x + (this.playerCar.x - this.prevPlayerPose.x) * alpha;
+    const ry = this.prevPlayerPose.y + (this.playerCar.y - this.prevPlayerPose.y) * alpha;
+    const rz = this.prevPlayerPose.z + (this.playerCar.z - this.prevPlayerPose.z) * alpha;
+    const rHeading = this.lerpAngle(this.prevPlayerPose.heading, this.playerCar.heading, alpha);
+    const rPitch = this.prevPlayerPose.pitch + (this.playerCar.pitch - this.prevPlayerPose.pitch) * alpha;
+    const rRoll = this.prevPlayerPose.roll + (this.playerCar.roll - this.prevPlayerPose.roll) * alpha;
+    const rSteer = this.prevPlayerPose.steerAngle + (this.playerCar.steerAngle - this.prevPlayerPose.steerAngle) * alpha;
+    const rSpin = this.prevPlayerPose.wheelSpin + (this.wheelSpinAccum - this.prevPlayerPose.wheelSpin) * alpha;
+
     updateF1CarVisual(this.playerVisual, {
-      x: this.playerCar.x,
-      y: this.playerCar.y,
-      z: this.playerCar.z,
-      heading: this.playerCar.heading,
-      pitch: this.playerCar.pitch,
-      roll: this.playerCar.roll,
-      steerAngle: this.playerCar.steerAngle,
+      x: rx,
+      y: ry,
+      z: rz,
+      heading: rHeading,
+      pitch: rPitch,
+      roll: rRoll,
+      steerAngle: rSteer,
       speed: this.playerCar.speed,
       drsOpen: this.playerCar.drsOpen,
       pitLimiter: this.playerCar.pitLimiter,
       ersHarvesting: this.playerCar.brake > 0.2 && this.playerCar.speed > 15,
       wetWeather: isWet,
       compound: this.playerCar.tyres.compound,
-      wheelSpinAccum: this.wheelSpinAccum,
+      wheelSpinAccum: rSpin,
       time: this.simTime,
       brakeIntensity: this.playerCar.brake,
     });
 
     this.rivals.forEach((r, idx) => {
       if (!this.rivalVisuals[idx]) return;
+      const p = this.prevRivalPoses[idx];
+      const vx = p ? p.x + (r.x - p.x) * alpha : r.x;
+      const vy = p ? p.y + (r.y - p.y) * alpha : r.y;
+      const vz = p ? p.z + (r.z - p.z) * alpha : r.z;
+      const vh = p ? this.lerpAngle(p.heading, r.heading, alpha) : r.heading;
+      const vSpin = p ? p.wheelSpin + (r.wheelAngle - p.wheelSpin) * alpha : r.wheelAngle;
+      const vSteer = p ? p.steerVisual + (r.steerVisual - p.steerVisual) * alpha : r.steerVisual;
       updateF1CarVisual(this.rivalVisuals[idx], {
-        x: r.x,
-        y: r.y,
-        z: r.z,
-        heading: r.heading,
+        x: vx,
+        y: vy,
+        z: vz,
+        heading: vh,
         pitch: 0,
         roll: 0,
-        steerAngle: r.steerVisual,
+        steerAngle: vSteer,
         speed: r.speed,
         drsOpen:
           !r.inPit &&
@@ -1084,7 +1188,7 @@ export class F1GameEngine {
         ersHarvesting: false,
         wetWeather: isWet,
         compound: r.compound,
-        wheelSpinAccum: r.wheelAngle,
+        wheelSpinAccum: vSpin,
         time: this.simTime,
       });
     });
@@ -1098,9 +1202,8 @@ export class F1GameEngine {
       this.playerCar.speed,
       this.playerCar.ersDeploying,
     );
-    this.updateCamera(dt);
+    this.updateCamera(frameDt, rx, ry, rz, rHeading);
 
-    this.justPressed.clear();
     if (nowMs - this.lastHudPush > 65) {
       this.pushHudSnapshot();
       this.lastHudPush = nowMs;
@@ -1165,13 +1268,6 @@ export class F1GameEngine {
         );
 
         this.audio.playVictoryFanfare();
-        raceEngineer.speak(
-          pos <= 3
-            ? `P${pos}, what a drive! Enjoy the podium celebrations!`
-            : `Checkered flag, P${pos}. Bring it back to parc ferme.`,
-          'INFO',
-          true,
-        );
 
         this.setPhase('gameover', {
           trackId: this.activeTrackId,
@@ -1309,58 +1405,60 @@ export class F1GameEngine {
     });
   }
 
-  private updateCamera(dt: number): void {
-    const h = this.playerCar.heading;
+  private updateCamera(
+    dt: number,
+    px = this.playerCar.x,
+    py = this.playerCar.y,
+    pz = this.playerCar.z,
+    h = this.playerCar.heading,
+  ): void {
     const fwdX = Math.sin(h);
     const fwdZ = Math.cos(h);
-    const px = this.playerCar.x;
-    const py = this.playerCar.y;
-    const pz = this.playerCar.z;
 
     const velHeading = this.playerCar.speed > 8 ? Math.atan2(this.playerCar.vx, this.playerCar.vz) : h;
     const blendDiff = Math.atan2(Math.sin(velHeading - h), Math.cos(velHeading - h));
-    const desiredChaseHeading = h + blendDiff * 0.45;
+    const desiredChaseHeading = h + blendDiff * 0.36;
     const chaseDelta = Math.atan2(
       Math.sin(desiredChaseHeading - this.chaseHeading),
       Math.cos(desiredChaseHeading - this.chaseHeading),
     );
-    this.chaseHeading += chaseDelta * Math.min(1, 5.8 * dt);
+    this.chaseHeading += chaseDelta * Math.min(1, 7.6 * dt);
 
     const chX = Math.sin(this.chaseHeading);
     const chZ = Math.cos(this.chaseHeading);
 
-    let targetFov = 62 + Math.min(13, (this.playerCar.speed / 95) * 13);
-    if (this.playerCar.drsOpen || this.playerCar.ersDeploying) targetFov += 3.5;
-    this.camera.fov += (targetFov - this.camera.fov) * Math.min(1, 6 * dt);
+    const desiredDist = 7.05 + Math.min(0.75, (this.playerCar.speed / 95) * 0.75);
+    this.camSpeedDist += (desiredDist - this.camSpeedDist) * Math.min(1, 5.5 * dt);
+
+    let targetFov = 62 + Math.min(12, (this.playerCar.speed / 95) * 12);
+    if (this.playerCar.drsOpen || this.playerCar.ersDeploying) targetFov += 3.2;
+    this.camera.fov += (targetFov - this.camera.fov) * Math.min(1, 6.5 * dt);
     this.camera.updateProjectionMatrix();
 
     if (this.cameraMode === 'CHASE') {
-      _camTargetPos.set(px - chX * 7.2, py + 2.45, pz - chZ * 7.2);
-      _camTargetLook.set(px + chX * 14, py + 0.95, pz + chZ * 14);
+      // Bolt directly to interpolated car coordinates so speed-induced dt variance causes ZERO car jitter
+      _camCurrPos.set(px - chX * this.camSpeedDist, py + 2.38, pz - chZ * this.camSpeedDist);
+      _camCurrLook.set(px + chX * 14, py + 0.96, pz + chZ * 14);
     } else if (this.cameraMode === 'TCAM') {
-      _camTargetPos.set(px - fwdX * 0.42, py + 1.35, pz - fwdZ * 0.42);
-      _camTargetLook.set(px + fwdX * 26, py + 0.72, pz + fwdZ * 26);
+      _camCurrPos.set(px - fwdX * 0.40, py + 1.32, pz - fwdZ * 0.40);
+      _camCurrLook.set(px + fwdX * 28, py + 0.72, pz + fwdZ * 28);
     } else if (this.cameraMode === 'COCKPIT') {
-      _camTargetPos.set(px + fwdX * 0.12, py + 0.86, pz + fwdZ * 0.12);
-      _camTargetLook.set(px + fwdX * 28, py + 0.74, pz + fwdZ * 28);
+      _camCurrPos.set(px + fwdX * 0.14, py + 0.86, pz + fwdZ * 0.14);
+      _camCurrLook.set(px + fwdX * 28, py + 0.74, pz + fwdZ * 28);
     } else {
       const sideX = -Math.cos(h);
       const sideZ = Math.sin(h);
       _camTargetPos.set(px - chX * 9.5 + sideX * 6.5, py + 4.8, pz - chZ * 9.5 + sideZ * 6.5);
       _camTargetLook.set(px + chX * 6, py + 0.8, pz + chZ * 6);
+      _camCurrPos.lerp(_camTargetPos, 1 - Math.exp(-8.5 * dt));
+      _camCurrLook.lerp(_camTargetLook, 1 - Math.exp(-10.0 * dt));
     }
 
-    const posDamp = this.cameraMode === 'TCAM' || this.cameraMode === 'COCKPIT' ? 30 : 14;
-    const lookDamp = this.cameraMode === 'TCAM' || this.cameraMode === 'COCKPIT' ? 34 : 16;
-    _camCurrPos.lerp(_camTargetPos, 1 - Math.exp(-posDamp * dt));
-    _camCurrLook.lerp(_camTargetLook, 1 - Math.exp(-lookDamp * dt));
+    const kerbVib = this.playerCar.surface === 'KERB' && this.playerCar.speed > 14 ? Math.sin(this.simTime * 54) * 0.011 : 0;
+    const traumaVib =
+      this.cameraTrauma > 0.01 ? Math.sin(this.simTime * 46) * (this.cameraTrauma * this.cameraTrauma * 0.16) : 0;
 
-    const kerbShake = this.playerCar.surface === 'KERB' && this.playerCar.speed > 12 ? 0.032 : 0;
-    const shakeAmp = this.cameraTrauma * this.cameraTrauma * 0.35 + kerbShake;
-    const sx = (Math.random() - 0.5) * shakeAmp;
-    const sy = (Math.random() - 0.5) * shakeAmp;
-
-    this.camera.position.set(_camCurrPos.x + sx, _camCurrPos.y + sy, _camCurrPos.z);
+    this.camera.position.set(_camCurrPos.x, _camCurrPos.y + kerbVib + traumaVib, _camCurrPos.z);
     this.camera.lookAt(_camCurrLook);
   }
 
@@ -1395,7 +1493,7 @@ export class F1GameEngine {
       trackEvolutionPct: Math.round(this.trackEvolution.sessionProgress * 100),
       steeringSensitivity: Number(this.steeringSensitivity.toFixed(2)),
       gamepadConnected: this.gamepadConnected,
-      engineerRadio: raceEngineer.getActiveTransmission(),
+      engineerRadio: null,
       weather: { ...this.weather },
       flags: {
         activeBanner: this.flagEvents.activeBanner ? { ...this.flagEvents.activeBanner } : null,

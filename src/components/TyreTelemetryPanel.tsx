@@ -28,9 +28,9 @@ export const TyreTelemetryPanel: React.FC<TyreTelemetryPanelProps> = ({
 
     // Split into two synchronized telemetry tracks: Temperature (upper) & Degradation (lower)
     const tempTop = 0;
-    const tempH = 42;
-    const degTop = 50;
-    const degH = 40;
+    const tempH = 38;
+    const degTop = 52;
+    const degH = 38;
 
     const svg = d3.select(svgEl);
     svg.selectAll('*').remove();
@@ -185,11 +185,15 @@ export const TyreTelemetryPanel: React.FC<TyreTelemetryPanelProps> = ({
     }
 
     // Bottom Time Axis Label
+    const spanSec = maxTime - minTime;
     const timeAxis = d3
       .axisBottom(xScale)
       .ticks(3)
       .tickSize(2)
-      .tickFormat((d) => `${Math.round(Number(d))}s`);
+      .tickFormat((d) => {
+        const val = Number(d);
+        return spanSec <= 5 ? `${val.toFixed(1)}s` : `${Math.round(val)}s`;
+      });
 
     const timeAxisG = root
       .append('g')

@@ -24,6 +24,7 @@ export class F1RaceEngineer {
   private lastSpokenTime = 0;
   private categoryCooldowns = new Map<EngineerTransmission['category'], number>();
   private muted = false;
+  private enabled = true;
   private transmissionSeq = 1;
   private latestTransmission: EngineerTransmission | null = null;
 
@@ -63,8 +64,26 @@ export class F1RaceEngineer {
     }
   }
 
+  setEnabled(enabled: boolean): void {
+    this.enabled = enabled;
+    if (!enabled) {
+      this.latestTransmission = null;
+      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+        try {
+          window.speechSynthesis.cancel();
+        } catch {
+          // Ignore restricted speech APIs
+        }
+      }
+    }
+  }
+
+  isEnabled(): boolean {
+    return this.enabled;
+  }
+
   getActiveTransmission(nowMs = performance.now()): EngineerTransmission | null {
-    if (!this.latestTransmission) return null;
+    if (!this.enabled || !this.latestTransmission) return null;
     if (nowMs - this.latestTransmission.timestamp > 5200) {
       return null;
     }
@@ -76,6 +95,7 @@ export class F1RaceEngineer {
     category: EngineerTransmission['category'] = 'INFO',
     force = false,
   ): EngineerTransmission | null {
+    if (!this.enabled) return null;
     const now = performance.now();
     const catLast = this.categoryCooldowns.get(category);
     if (!force) {
@@ -116,6 +136,7 @@ export class F1RaceEngineer {
   }
 
   stepTelemetry(input: EngineerTelemetryInput): EngineerTransmission | null {
+    if (!this.enabled) return null;
     // 1. Lights out start confirmation
     if (!this.prevStartCalled && input.simTime > 1.5 && input.lap === 1) {
       this.prevStartCalled = true;

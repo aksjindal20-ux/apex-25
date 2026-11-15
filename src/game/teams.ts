@@ -32,6 +32,9 @@ export interface F1TeamSpec {
   accentColor: string;
   helmetColor: string;
   paceRating: number;
+  titleSponsor: string;
+  secondarySponsor: string;
+  rearWingSponsor: string;
   drivers: [F1DriverInfo, F1DriverInfo];
 }
 
@@ -48,6 +51,9 @@ export interface F1GridEntry {
   accentColor: string;
   helmetColor: string;
   paceRating: number;
+  titleSponsor: string;
+  secondarySponsor: string;
+  rearWingSponsor: string;
   slotIndex: 0 | 1;
 }
 
@@ -64,6 +70,9 @@ export const F1_TEAMS: F1TeamSpec[] = [
     accentColor: '#0f172a',
     helmetColor: '#a3e635',
     paceRating: 1.022,
+    titleSponsor: 'OKX',
+    secondarySponsor: 'CHROME',
+    rearWingSponsor: 'OKX',
     drivers: [
       { id: 'norris', driverName: 'L. NORRIS', driverCode: 'NOR', carNumber: '1', helmetColor: '#a3e635', paceOffset: 0.004 },
       { id: 'piastri', driverName: 'O. PIASTRI', driverCode: 'PIA', carNumber: '81', helmetColor: '#f97316', paceOffset: 0.001 },
@@ -81,6 +90,9 @@ export const F1_TEAMS: F1TeamSpec[] = [
     accentColor: '#facc15',
     helmetColor: '#facc15',
     paceRating: 1.019,
+    titleSponsor: 'HP',
+    secondarySponsor: 'Shell',
+    rearWingSponsor: 'HP',
     drivers: [
       { id: 'leclerc', driverName: 'C. LECLERC', driverCode: 'LEC', carNumber: '16', helmetColor: '#ef4444', paceOffset: 0.003 },
       { id: 'hamilton', driverName: 'L. HAMILTON', driverCode: 'HAM', carNumber: '44', helmetColor: '#facc15', paceOffset: 0.002 },
@@ -98,6 +110,9 @@ export const F1_TEAMS: F1TeamSpec[] = [
     accentColor: '#ef4444',
     helmetColor: '#f8fafc',
     paceRating: 1.018,
+    titleSponsor: 'ORACLE',
+    secondarySponsor: 'Red Bull',
+    rearWingSponsor: 'ORACLE',
     drivers: [
       { id: 'verstappen', driverName: 'M. VERSTAPPEN', driverCode: 'VER', carNumber: '3', helmetColor: '#f8fafc', paceOffset: 0.006 },
       { id: 'hadjar', driverName: 'I. HADJAR', driverCode: 'HAD', carNumber: '6', helmetColor: '#fbbf24', paceOffset: -0.006 },
@@ -115,6 +130,9 @@ export const F1_TEAMS: F1TeamSpec[] = [
     accentColor: '#14b8a6',
     helmetColor: '#38bdf8',
     paceRating: 1.012,
+    titleSponsor: 'PETRONAS',
+    secondarySponsor: 'INEOS',
+    rearWingSponsor: 'PETRONAS',
     drivers: [
       { id: 'russell', driverName: 'G. RUSSELL', driverCode: 'RUS', carNumber: '63', helmetColor: '#38bdf8', paceOffset: 0.002 },
       { id: 'antonelli', driverName: 'K. ANTONELLI', driverCode: 'ANT', carNumber: '12', helmetColor: '#14b8a6', paceOffset: -0.003 },
@@ -132,6 +150,9 @@ export const F1_TEAMS: F1TeamSpec[] = [
     accentColor: '#a3e635',
     helmetColor: '#3b82f6',
     paceRating: 0.996,
+    titleSponsor: 'aramco',
+    secondarySponsor: 'cognizant',
+    rearWingSponsor: 'aramco',
     drivers: [
       { id: 'alonso', driverName: 'F. ALONSO', driverCode: 'ALO', carNumber: '14', helmetColor: '#3b82f6', paceOffset: 0.004 },
       { id: 'stroll', driverName: 'L. STROLL', driverCode: 'STR', carNumber: '18', helmetColor: '#22c55e', paceOffset: -0.007 },
@@ -149,6 +170,9 @@ export const F1_TEAMS: F1TeamSpec[] = [
     accentColor: '#38bdf8',
     helmetColor: '#ef4444',
     paceRating: 0.993,
+    titleSponsor: 'ATLASSIAN',
+    secondarySponsor: 'GULF',
+    rearWingSponsor: 'DURACELL',
     drivers: [
       { id: 'sainz', driverName: 'C. SAINZ', driverCode: 'SAI', carNumber: '55', helmetColor: '#ef4444', paceOffset: 0.002 },
       { id: 'albon', driverName: 'A. ALBON', driverCode: 'ALB', carNumber: '23', helmetColor: '#38bdf8', paceOffset: 0.0 },
@@ -166,6 +190,9 @@ export const F1_TEAMS: F1TeamSpec[] = [
     accentColor: '#ec4899',
     helmetColor: '#f472b6',
     paceRating: 0.985,
+    titleSponsor: 'BWT',
+    secondarySponsor: 'eni',
+    rearWingSponsor: 'BWT',
     drivers: [
       { id: 'gasly', driverName: 'P. GASLY', driverCode: 'GAS', carNumber: '10', helmetColor: '#f472b6', paceOffset: 0.002 },
       { id: 'colapinto', driverName: 'F. COLAPINTO', driverCode: 'COL', carNumber: '43', helmetColor: '#60a5fa', paceOffset: -0.004 },
@@ -183,6 +210,9 @@ export const F1_TEAMS: F1TeamSpec[] = [
     accentColor: '#ef4444',
     helmetColor: '#ef4444',
     paceRating: 0.982,
+    titleSponsor: 'MoneyGram',
+    secondarySponsor: 'TOYOTA',
+    rearWingSponsor: 'HAAS',
     drivers: [
       { id: 'ocon', driverName: 'E. OCON', driverCode: 'OCO', carNumber: '31', helmetColor: '#ef4444', paceOffset: 0.001 },
       { id: 'bearman', driverName: 'O. BEARMAN', driverCode: 'BEA', carNumber: '87', helmetColor: '#f8fafc', paceOffset: -0.002 },
@@ -200,6 +230,9 @@ export const F1_TEAMS: F1TeamSpec[] = [
     accentColor: '#f8fafc',
     helmetColor: '#f97316',
     paceRating: 0.979,
+    titleSponsor: 'VISA',
+    secondarySponsor: 'Cash App',
+    rearWingSponsor: 'VISA',
     drivers: [
       { id: 'lawson', driverName: 'L. LAWSON', driverCode: 'LAW', carNumber: '30', helmetColor: '#f97316', paceOffset: 0.002 },
       { id: 'lindblad', driverName: 'A. LINDBLAD', driverCode: 'LIN', carNumber: '41', helmetColor: '#38bdf8', paceOffset: -0.005 },
@@ -217,6 +250,9 @@ export const F1_TEAMS: F1TeamSpec[] = [
     accentColor: '#dc2626',
     helmetColor: '#22c55e',
     paceRating: 0.973,
+    titleSponsor: 'Revolut',
+    secondarySponsor: 'AUDI',
+    rearWingSponsor: 'Revolut',
     drivers: [
       { id: 'hulkenberg', driverName: 'N. HULKENBERG', driverCode: 'HUL', carNumber: '27', helmetColor: '#22c55e', paceOffset: 0.002 },
       { id: 'bortoleto', driverName: 'G. BORTOLETO', driverCode: 'BOR', carNumber: '5', helmetColor: '#facc15', paceOffset: -0.003 },
@@ -234,6 +270,9 @@ export const F1_TEAMS: F1TeamSpec[] = [
     accentColor: '#f8fafc',
     helmetColor: '#38bdf8',
     paceRating: 0.968,
+    titleSponsor: 'CADILLAC',
+    secondarySponsor: 'TWG',
+    rearWingSponsor: 'GAINBRIDGE',
     drivers: [
       { id: 'perez', driverName: 'S. PEREZ', driverCode: 'PER', carNumber: '11', helmetColor: '#38bdf8', paceOffset: 0.002 },
       { id: 'bottas', driverName: 'V. BOTTAS', driverCode: 'BOT', carNumber: '77', helmetColor: '#60a5fa', paceOffset: 0.001 },
@@ -263,6 +302,9 @@ export const ALL_2026_DRIVERS: F1GridEntry[] = F1_TEAMS.flatMap((team) =>
     accentColor: team.accentColor,
     helmetColor: drv.helmetColor,
     paceRating: team.paceRating + drv.paceOffset,
+    titleSponsor: team.titleSponsor,
+    secondarySponsor: team.secondarySponsor,
+    rearWingSponsor: team.rearWingSponsor,
     slotIndex: slotIdx as 0 | 1,
   })),
 );

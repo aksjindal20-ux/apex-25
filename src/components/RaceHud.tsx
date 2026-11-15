@@ -243,7 +243,7 @@ export const RaceHud: React.FC<RaceHudProps> = ({
           </div>
         </div>
 
-        {/* Center Transient Status: Start Lights / Race Engineer Team Radio / Flag Banners / Pit Interactive */}
+        {/* Center Transient Status: Start Lights / Flag Banners / Pit Interactive */}
         <div className="flex flex-col items-center gap-2">
           {hud.race.startCountdown > 0 && (
             <div className="bg-[#0b0f17]/95 border border-white/20 px-5 py-3 rounded-sm shadow-2xl">
@@ -258,32 +258,6 @@ export const RaceHud: React.FC<RaceHudProps> = ({
                     }`}
                   />
                 ))}
-              </div>
-            </div>
-          )}
-
-          {hud.engineerRadio && (
-            <div
-              data-testid="hud-engineer-radio"
-              className="bg-[#0b0f17]/95 border border-white/20 rounded-sm px-4 py-2 shadow-2xl max-w-[380px] flex items-center gap-3"
-              style={{ borderLeftWidth: 4, borderLeftColor: hud.teamColor }}
-            >
-              <div className="flex items-end gap-0.5 h-4 shrink-0" aria-hidden="true">
-                <span className="w-0.5 h-2 bg-emerald-400 rounded-xs" />
-                <span className="w-0.5 h-4 bg-emerald-400 rounded-xs" />
-                <span className="w-0.5 h-3 bg-emerald-400 rounded-xs" />
-                <span className="w-0.5 h-3.5 bg-emerald-400 rounded-xs" />
-              </div>
-              <div className="min-w-0">
-                <div className="flex items-center gap-2 text-[9px] font-black tracking-[0.18em] uppercase text-slate-400">
-                  <span>RACE ENGINEER RADIO</span>
-                  <span className="px-1 py-0.2 bg-white/10 text-emerald-300 rounded-xs">
-                    {hud.engineerRadio.category}
-                  </span>
-                </div>
-                <div className="text-xs font-bold text-white leading-snug mt-0.5">
-                  &ldquo;{hud.engineerRadio.message}&rdquo;
-                </div>
               </div>
             </div>
           )}

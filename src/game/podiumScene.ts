@@ -295,11 +295,16 @@ export function buildPodiumCeremony(
     root.traverse((obj) => {
       const mesh = obj as THREE.Mesh;
       if (mesh.geometry) mesh.geometry.dispose();
+      const disposeMat = (m: THREE.Material) => {
+        const std = m as THREE.MeshStandardMaterial;
+        if (std.map) std.map.dispose();
+        m.dispose();
+      };
       if (mesh.material) {
         if (Array.isArray(mesh.material)) {
-          mesh.material.forEach((m) => m.dispose());
+          mesh.material.forEach(disposeMat);
         } else {
-          mesh.material.dispose();
+          disposeMat(mesh.material);
         }
       }
     });
