@@ -3,7 +3,7 @@ import { CAREER_CALENDAR, CareerState, UPGRADE_COSTS } from '../game/career';
 import { COMPOUND_SPECS } from '../game/physics';
 import { F1_TEAMS, F1TeamId } from '../game/teams';
 import { TRACK_DEFINITIONS, TRACK_LIST } from '../game/track';
-import type { CareerUpgrades, TrackId, TyreCompound } from '../game/types';
+import type { CareerUpgrades, TrackId, TyreCompound, WeatherMode } from '../game/types';
 
 interface TitleOverlayProps {
   modeTab: 'QUICK' | 'CAREER';
@@ -16,6 +16,8 @@ interface TitleOverlayProps {
   onSelectDriverSlot: (slot: 0 | 1) => void;
   selectedCompound: TyreCompound;
   onSelectCompound: (compound: TyreCompound) => void;
+  selectedWeather: WeatherMode;
+  onSelectWeather: (weather: WeatherMode) => void;
   steeringSensitivity: number;
   onChangeSteeringSensitivity: (value: number) => void;
   careerState: CareerState;
@@ -26,6 +28,13 @@ interface TitleOverlayProps {
 }
 
 const COMPOUNDS: TyreCompound[] = ['SOFT', 'MEDIUM', 'HARD', 'INTERMEDIATE', 'WET'];
+const WEATHER_MODES: Array<{ id: WeatherMode; label: string; badge: string }> = [
+  { id: 'DYNAMIC', label: 'AUTO', badge: 'Live' },
+  { id: 'DRY', label: 'DRY', badge: 'Clear' },
+  { id: 'DRIZZLE', label: 'DRIZZLE', badge: 'Damp' },
+  { id: 'RAIN', label: 'RAIN', badge: 'Wet' },
+  { id: 'STORM', label: 'STORM', badge: 'Heavy' },
+];
 
 const UPGRADE_META: Array<{ key: keyof CareerUpgrades; label: string; effect: string }> = [
   { key: 'powerUnit', label: 'Power Unit', effect: '+2.5% Engine Torque / Lvl' },
@@ -45,6 +54,8 @@ export const TitleOverlay: React.FC<TitleOverlayProps> = ({
   onSelectDriverSlot,
   selectedCompound,
   onSelectCompound,
+  selectedWeather,
+  onSelectWeather,
   steeringSensitivity,
   onChangeSteeringSensitivity,
   careerState,
@@ -464,6 +475,50 @@ export const TitleOverlay: React.FC<TitleOverlayProps> = ({
               )}
             </div>
           )}
+
+          {/* Track Weather Conditions Selector */}
+          <div className="mt-2 pt-2 border-t border-white/10">
+            <div className="flex items-center justify-between mb-1">
+              <span className="text-[10px] font-bold tracking-[0.16em] text-slate-300 uppercase">
+                Track Weather
+              </span>
+              <span className="text-[9px] font-bold tracking-wider text-sky-300">
+                {selectedWeather === 'RAIN' || selectedWeather === 'STORM'
+                  ? 'Inter / Full Wet Tyres Advised'
+                  : selectedWeather === 'DRIZZLE'
+                    ? 'Damp Surface · Inter Ready'
+                    : selectedWeather === 'DYNAMIC'
+                      ? 'Dynamic Weather Evolution'
+                      : 'Dry Slick Conditions'}
+              </span>
+            </div>
+            <div className="grid grid-cols-5 gap-1">
+              {WEATHER_MODES.map((wm) => {
+                const active = selectedWeather === wm.id;
+                return (
+                  <button
+                    key={wm.id}
+                    type="button"
+                    data-weather={wm.id}
+                    onClick={(e) => {
+                      e.currentTarget.blur();
+                      onSelectWeather(wm.id);
+                    }}
+                    className={`flex flex-col items-center py-1 px-1 rounded-sm border transition-colors cursor-pointer ${
+                      active
+                        ? wm.id === 'RAIN' || wm.id === 'STORM'
+                          ? 'bg-sky-500/25 border-sky-400 text-white'
+                          : 'bg-white/15 border-white/75 text-white'
+                        : 'bg-black/45 border-white/12 text-slate-300 hover:border-white/35'
+                    }`}
+                  >
+                    <span className="text-[10px] font-black tracking-wide">{wm.label}</span>
+                    <span className="text-[8px] text-slate-400 leading-none mt-0.5">{wm.badge}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
 
           {/* Starting Tyre Compound (Dry + Wet Strategy) */}
           <div className="mt-2 pt-2 border-t border-white/10">

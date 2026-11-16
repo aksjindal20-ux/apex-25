@@ -834,10 +834,21 @@ export class RaceTrack {
     return this.samples[idx];
   }
 
+  getInterpolatedYAtT(t: number): number {
+    const n = this.samples.length;
+    const wrapped = ((t % 1) + 1) % 1;
+    const exact = wrapped * n;
+    const i0 = Math.floor(exact) % n;
+    const i1 = (i0 + 1) % n;
+    const frac = exact - Math.floor(exact);
+    return this.samples[i0].y + (this.samples[i1].y - this.samples[i0].y) * frac;
+  }
+
   projectOntoTrack(
     x: number,
     z: number,
     hintT?: number,
+    hintY?: number,
   ): {
     sample: TrackSample;
     lateralOffset: number;
@@ -862,7 +873,8 @@ export class RaceTrack {
         const s = this.samples[idx];
         const dx = x - s.x;
         const dz = z - s.z;
-        const dSq = dx * dx + dz * dz;
+        const dy = hintY !== undefined ? (s.y - hintY) * 2.5 : 0;
+        const dSq = dx * dx + dz * dz + dy * dy;
         if (dSq < bestDistSq) {
           bestDistSq = dSq;
           bestIdx = idx;
@@ -876,7 +888,8 @@ export class RaceTrack {
         const s = this.samples[i];
         const dx = x - s.x;
         const dz = z - s.z;
-        const dSq = dx * dx + dz * dz;
+        const dy = hintY !== undefined ? (s.y - hintY) * 3.0 : 0;
+        const dSq = dx * dx + dz * dz + dy * dy;
         if (dSq < bestDistSq) {
           bestDistSq = dSq;
           bestIdx = i;
@@ -935,7 +948,7 @@ export class RaceTrack {
     const inPitEntryExitChute =
       pitSample.t >= 0.06 &&
       pitSample.t <= 0.94 &&
-      lateralOffset < -(TRACK_HALF_WIDTH - 0.15);
+      lateralOffset < -(TRACK_HALF_WIDTH + 1.55);
     const inPitLane =
       (inDedicatedPitSection || inPitEntryExitChute) &&
       pitAbsDist <= PIT_HALF_WIDTH &&

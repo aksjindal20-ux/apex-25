@@ -218,7 +218,7 @@ export const InputTelemetryPanel: React.FC<InputTelemetryPanelProps> = ({
   return (
     <div
       data-testid="input-telemetry-overlay"
-      className="bg-[#0b0f17]/90 border border-white/15 rounded-sm px-3 py-2 shadow-xl w-[395px] max-w-full"
+      className="bg-[#0b0f17]/90 border border-white/15 rounded-sm px-3 py-2 shadow-xl w-full max-w-[395px]"
     >
       <div className="flex items-center justify-between gap-2 mb-1">
         <span className="text-[9px] font-black tracking-[0.16em] text-slate-300 uppercase">

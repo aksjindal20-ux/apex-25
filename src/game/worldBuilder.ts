@@ -20,7 +20,14 @@ export interface WorldHandles {
   particleMesh: THREE.InstancedMesh;
   spawnParticles: (x: number, y: number, z: number, vx: number, vy: number, vz: number, colorHex: number, count?: number) => void;
   updateParticles: (dt: number) => void;
-  updateEnvironment: (dt: number, playerX: number, playerZ: number) => void;
+  updateEnvironment: (
+    dt: number,
+    playerX: number,
+    playerZ: number,
+    playerY?: number,
+    playerSpeed?: number,
+    playerHeading?: number,
+  ) => void;
   updateWeatherVisuals: (weather: WeatherState, playerX: number, playerY: number, playerZ: number, dt: number) => void;
   updateMarshals: (flagEvents: MarshalRaceEvents, time: number) => void;
   updateTrackEvolution: (evo: TrackEvolutionState) => void;
@@ -80,11 +87,16 @@ function createAsphaltTexture(maxAniso: number, totalLengthM: number): THREE.Can
   ctx.fillRect(8, 0, 11, 512);
   ctx.fillRect(493, 0, 11, 512);
 
+  // Crisp subtle transverse paving joint lines for unmistakable ground speed rush at 200+ km/h
+  ctx.fillStyle = 'rgba(12, 17, 25, 0.24)';
+  ctx.fillRect(0, 128, 512, 3);
+  ctx.fillRect(0, 384, 512, 3);
+
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(1, Math.max(220, Math.round(totalLengthM / 10)));
+  tex.repeat.set(1, Math.max(520, Math.round(totalLengthM / 3.8)));
   tex.anisotropy = maxAniso;
   return tex;
 }
@@ -94,18 +106,19 @@ function createAsphaltRoughnessMap(totalLengthM: number): THREE.CanvasTexture {
   canvas.width = 256;
   canvas.height = 256;
   const ctx = canvas.getContext('2d')!;
-  ctx.fillStyle = '#d8d8d8';
+  ctx.fillStyle = '#dcdcdc';
   ctx.fillRect(0, 0, 256, 256);
 
-  // Subtle puddle & smooth tyre-groove bands for glossy wet specular reflections
-  for (let i = 0; i < 48; i++) {
+  // High-contrast standing-water puddle pockets & damp tyre-groove sheen bands for wet weather reflections
+  for (let i = 0; i < 64; i++) {
     const x = Math.random() * 256;
     const y = Math.random() * 256;
-    const rx = 14 + Math.random() * 34;
-    const ry = 22 + Math.random() * 56;
+    const rx = 14 + Math.random() * 36;
+    const ry = 20 + Math.random() * 58;
     const grad = ctx.createRadialGradient(x, y, 2, x, y, ry);
-    grad.addColorStop(0, 'rgba(60, 60, 60, 0.85)');
-    grad.addColorStop(1, 'rgba(215, 215, 215, 0)');
+    grad.addColorStop(0, 'rgba(12, 12, 12, 0.94)');
+    grad.addColorStop(0.65, 'rgba(42, 42, 42, 0.65)');
+    grad.addColorStop(1, 'rgba(220, 220, 220, 0)');
     ctx.fillStyle = grad;
     ctx.beginPath();
     ctx.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2);
@@ -115,7 +128,7 @@ function createAsphaltRoughnessMap(totalLengthM: number): THREE.CanvasTexture {
   const tex = new THREE.CanvasTexture(canvas);
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(1, Math.max(120, Math.round(totalLengthM / 18)));
+  tex.repeat.set(1, Math.max(180, Math.round(totalLengthM / 12)));
   return tex;
 }
 
@@ -2010,10 +2023,39 @@ export function buildGrandPrixWorld(
   crownsTop.computeBoundingSphere();
   root.add(trunks, crowns, crownsTop);
 
-  // Zero-GC Pooled Particle System (sparks, tyre smoke & wet spray plumes)
-  const POOL_SIZE = 240;
-  const pGeo = new THREE.BoxGeometry(0.18, 0.18, 0.18);
-  const pMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.75 });
+  // Trackside FIA Speed-Reference Distance Pylons every ~12m for genuine 200+ km/h peripheral motion cue
+  const pylonGeo = new THREE.BoxGeometry(0.16, 1.45, 0.16);
+  const pylonMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.45, metalness: 0.35 });
+  const pylonCount = Math.floor(track.samples.length / 2);
+  const pylonMesh = new THREE.InstancedMesh(pylonGeo, pylonMat, pylonCount);
+  const pylonColor = new THREE.Color();
+  let pylonIdx = 0;
+  for (let i = 0; i < track.samples.length && pylonIdx < pylonCount; i += 2) {
+    const s = track.samples[i];
+    const side = i % 4 === 0 ? 1 : -1;
+    const pxP = s.x + s.nx * side * 19.2;
+    const pzP = s.z + s.nz * side * 19.2;
+    if (side < 0 && isPitCorridorSample(s)) continue;
+    if (isCrossoverSample(s)) continue;
+    dummy.position.set(pxP, s.y + 0.72, pzP);
+    dummy.rotation.set(0, Math.atan2(s.tx, s.tz), 0);
+    dummy.scale.setScalar(1);
+    dummy.updateMatrix();
+    pylonMesh.setMatrixAt(pylonIdx, dummy.matrix);
+    pylonColor.setHex(pylonIdx % 3 === 0 ? 0xef4444 : 0xe2e8f0);
+    pylonMesh.setColorAt(pylonIdx, pylonColor);
+    pylonIdx++;
+  }
+  pylonMesh.count = pylonIdx;
+  pylonMesh.instanceMatrix.needsUpdate = true;
+  if (pylonMesh.instanceColor) pylonMesh.instanceColor.needsUpdate = true;
+  pylonMesh.computeBoundingSphere();
+  root.add(pylonMesh);
+
+  // Zero-GC Pooled Particle System (sparks, tyre smoke & heavy wet spray plumes)
+  const POOL_SIZE = 420;
+  const pGeo = new THREE.BoxGeometry(0.28, 0.26, 0.36);
+  const pMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.78, depthWrite: false });
   const particleMesh = new THREE.InstancedMesh(pGeo, pMat, POOL_SIZE);
   particleMesh.frustumCulled = false;
 
@@ -2053,13 +2095,13 @@ export function buildGrandPrixWorld(
     for (let c = 0; c < count; c++) {
       const idx = pCursor;
       pCursor = (pCursor + 1) % POOL_SIZE;
-      px[idx] = x + (Math.random() - 0.5) * 0.6;
-      py[idx] = y + Math.random() * 0.3;
-      pz[idx] = z + (Math.random() - 0.5) * 0.6;
-      pvx[idx] = vx + (Math.random() - 0.5) * 4.0;
-      pvy[idx] = vy + Math.random() * 2.8;
-      pvz[idx] = vz + (Math.random() - 0.5) * 4.0;
-      pmax[idx] = 0.36 + Math.random() * 0.28;
+      px[idx] = x + (Math.random() - 0.5) * 0.75;
+      py[idx] = y + Math.random() * 0.35;
+      pz[idx] = z + (Math.random() - 0.5) * 0.75;
+      pvx[idx] = vx + (Math.random() - 0.5) * 4.4;
+      pvy[idx] = vy + Math.random() * 3.1;
+      pvz[idx] = vz + (Math.random() - 0.5) * 4.4;
+      pmax[idx] = 0.40 + Math.random() * 0.30;
       plife[idx] = pmax[idx];
       particleMesh.setColorAt(idx, pColor);
     }
@@ -2086,7 +2128,7 @@ export function buildGrandPrixWorld(
       const ratio = plife[i] / pmax[i];
       dummy.position.set(px[i], py[i], pz[i]);
       dummy.rotation.set(ratio * 4, ratio * 3, 0);
-      dummy.scale.setScalar(0.55 + (1 - ratio) * 1.75);
+      dummy.scale.setScalar(0.65 + (1 - ratio) * 2.1);
       dummy.updateMatrix();
       particleMesh.setMatrixAt(i, dummy.matrix);
     }
@@ -2095,13 +2137,13 @@ export function buildGrandPrixWorld(
     }
   };
 
-  // High-Density 3D Fine Slanted Rain Streak System (900 crisp atmospheric streaks)
-  const RAIN_POOL = 900;
-  const rainGeo = new THREE.BoxGeometry(0.014, 2.35, 0.014);
+  // High-Density 3D Sleek Diagonal Rain Streaks (1400 subtle, fine atmospheric streaks)
+  const RAIN_POOL = 1400;
+  const rainGeo = new THREE.BoxGeometry(0.017, 2.25, 0.017);
   const rainMat = new THREE.MeshBasicMaterial({
-    color: 0xe0f2fe,
+    color: 0xdbeafe,
     transparent: true,
-    opacity: 0.6,
+    opacity: 0.46,
     depthWrite: false,
   });
   const rainMesh = new THREE.InstancedMesh(rainGeo, rainMat, RAIN_POOL);
@@ -2112,14 +2154,66 @@ export function buildGrandPrixWorld(
   const rainRy = new Float32Array(RAIN_POOL);
   const rainRz = new Float32Array(RAIN_POOL);
   for (let i = 0; i < RAIN_POOL; i++) {
-    rainRx[i] = (Math.random() - 0.5) * 76;
-    rainRy[i] = Math.random() * 26;
-    rainRz[i] = (Math.random() - 0.5) * 76;
+    rainRx[i] = (Math.random() - 0.5) * 56;
+    rainRy[i] = Math.random() * 22;
+    rainRz[i] = (Math.random() - 0.5) * 56;
   }
   root.add(rainMesh);
 
+  // Track-Surface Raindrop Splash Ripples (160 subtle, road-only impacts around player)
+  const SPLASH_POOL = 160;
+  const splashGeo = new THREE.RingGeometry(0.035, 0.088, 10);
+  splashGeo.rotateX(-Math.PI / 2);
+  const splashMat = new THREE.MeshBasicMaterial({
+    color: 0xbfdbfe,
+    transparent: true,
+    opacity: 0.34,
+    depthWrite: false,
+  });
+  const splashMesh = new THREE.InstancedMesh(splashGeo, splashMat, SPLASH_POOL);
+  splashMesh.frustumCulled = false;
+  splashMesh.visible = false;
+
+  const spx = new Float32Array(SPLASH_POOL);
+  const spy = new Float32Array(SPLASH_POOL);
+  const spz = new Float32Array(SPLASH_POOL);
+  const splife = new Float32Array(SPLASH_POOL);
+  for (let i = 0; i < SPLASH_POOL; i++) {
+    splife[i] = Math.random() * 0.24;
+    spx[i] = (Math.random() - 0.5) * 28;
+    spy[i] = -50;
+    spz[i] = (Math.random() - 0.5) * 28;
+  }
+  root.add(splashMesh);
+
+  // High-Speed 3D Aero Wind Streaks (>160 km/h peripheral air stream rushing past camera)
+  const WIND_POOL = 96;
+  const windGeo = new THREE.BoxGeometry(0.024, 0.024, 4.8);
+  const windMat = new THREE.MeshBasicMaterial({
+    color: 0xe2e8f0,
+    transparent: true,
+    opacity: 0.34,
+    depthWrite: false,
+  });
+  const windMesh = new THREE.InstancedMesh(windGeo, windMat, WIND_POOL);
+  windMesh.frustumCulled = false;
+  windMesh.visible = false;
+
+  const wx = new Float32Array(WIND_POOL);
+  const wy = new Float32Array(WIND_POOL);
+  const wz = new Float32Array(WIND_POOL);
+  for (let i = 0; i < WIND_POOL; i++) {
+    // Cylindrical shell around sightline so air streaks never obscure center of screen
+    const angle = Math.random() * Math.PI * 2;
+    const rad = 2.6 + Math.random() * 5.2;
+    wx[i] = Math.cos(angle) * rad;
+    wy[i] = 0.6 + Math.random() * 3.4;
+    wz[i] = (Math.random() - 0.5) * 32;
+  }
+  root.add(windMesh);
+
   const baseFogColor = new THREE.Color(fogHex);
-  const stormFogColor = new THREE.Color(isNightCircuit ? 0x050811 : isTwilightCircuit ? 0x1b1526 : 0x526175);
+  const stormFogColor = new THREE.Color(isNightCircuit ? 0x050811 : isTwilightCircuit ? 0x1b1526 : 0x475569);
   const fogWorkColor = new THREE.Color();
   const baseTurbidity = track.meta.skyTurbidity;
   const baseKeyIntensity = keySun.intensity;
@@ -2135,53 +2229,90 @@ export function buildGrandPrixWorld(
     const wet = weather.trackWetness;
     const rain = weather.rainIntensity;
 
-    // Realistic wet asphalt specular sheen & dark glossy rain-soaked charcoal surface
-    asphaltMat.roughness = Math.max(0.26, 0.78 - wet * 0.50);
-    asphaltMat.metalness = 0.05 + wet * 0.14;
-    asphaltMat.envMapIntensity = 0.14 + wet * 0.38;
-    const wetShade = 1 - wet * 0.65;
-    asphaltMat.color.setRGB(wetShade * 0.94, wetShade * 0.97, wetShade * 1.03);
+    // Realistic wet asphalt mirror sheen, dark rain-soaked charcoal & visible standing-water glint
+    asphaltMat.roughness = Math.max(0.09, 0.78 - wet * 0.68);
+    asphaltMat.metalness = 0.05 + wet * 0.26;
+    asphaltMat.envMapIntensity = 0.16 + wet * 1.15;
+    const wetShade = 1 - wet * 0.52;
+    asphaltMat.color.setRGB(wetShade * 0.90, wetShade * 0.95, wetShade * 1.06);
 
-    pitAsphaltMat.roughness = Math.max(0.28, 0.78 - wet * 0.48);
-    pitAsphaltMat.envMapIntensity = 0.14 + wet * 0.34;
-    pitAsphaltMat.color.setRGB(wetShade * 0.94, wetShade * 0.97, wetShade * 1.03);
+    pitAsphaltMat.roughness = Math.max(0.11, 0.78 - wet * 0.65);
+    pitAsphaltMat.metalness = 0.05 + wet * 0.22;
+    pitAsphaltMat.envMapIntensity = 0.16 + wet * 1.0;
+    pitAsphaltMat.color.setRGB(wetShade * 0.90, wetShade * 0.95, wetShade * 1.06);
 
-    skyUniforms['turbidity'].value = baseTurbidity + rain * 13.0 + wet * 3.0;
-    keySun.intensity = baseKeyIntensity * (1 - rain * 0.58);
-    hemi.intensity = baseHemiIntensity * (1 - rain * 0.25);
+    skyUniforms['turbidity'].value = baseTurbidity + rain * 15.0 + wet * 3.5;
+    keySun.intensity = baseKeyIntensity * (1 - rain * 0.62);
+    hemi.intensity = baseHemiIntensity * (1 - rain * 0.24);
 
     if (scene.fog instanceof THREE.FogExp2) {
-      fogWorkColor.copy(baseFogColor).lerp(stormFogColor, Math.min(1, rain * 0.88 + wet * 0.22));
+      fogWorkColor.copy(baseFogColor).lerp(stormFogColor, Math.min(1, rain * 0.90 + wet * 0.25));
       scene.fog.color.copy(fogWorkColor);
-      scene.fog.density = baseFogDensity + rain * 0.0022;
+      scene.fog.density = baseFogDensity + rain * 0.0028;
     }
 
-    const activeCount = rain > 0.03 ? Math.max(90, Math.floor(rain * RAIN_POOL)) : 0;
+    const activeCount = rain > 0.03 ? Math.max(220, Math.floor(rain * RAIN_POOL)) : 0;
     if (activeCount === 0) {
       rainMesh.visible = false;
+      splashMesh.visible = false;
       return;
     }
 
     rainMesh.visible = true;
     rainMesh.count = activeCount;
-    rainMat.opacity = Math.min(0.8, 0.3 + rain * 0.5);
+    rainMat.opacity = Math.min(0.52, 0.22 + rain * 0.30);
 
-    const fallSpeed = 32 + rain * 16;
+    const fallSpeed = 34 + rain * 18;
     for (let i = 0; i < activeCount; i++) {
       rainRy[i] -= fallSpeed * dt;
-      rainRx[i] -= 4.0 * dt;
-      if (rainRy[i] < 0) {
-        rainRy[i] += 26;
-        rainRx[i] = (Math.random() - 0.5) * 76;
-        rainRz[i] = (Math.random() - 0.5) * 76;
+      rainRx[i] -= 4.8 * dt;
+      if (rainRy[i] < -1) {
+        rainRy[i] += 22;
+        rainRx[i] = (Math.random() - 0.5) * 56;
+        rainRz[i] = (Math.random() - 0.5) * 56;
       }
       dummy.position.set(playerX + rainRx[i], playerY + rainRy[i], playerZ + rainRz[i]);
-      dummy.rotation.set(0.12, 0, 0.16);
-      dummy.scale.set(1, 0.8 + rain * 0.8, 1);
+      dummy.rotation.set(0.16, 0, 0.22);
+      dummy.scale.set(1, 0.75 + rain * 0.65, 1);
       dummy.updateMatrix();
       rainMesh.setMatrixAt(i, dummy.matrix);
     }
     rainMesh.instanceMatrix.needsUpdate = true;
+
+    // Road-surface raindrop splash ripples (kept strictly on tarmac/kerbs)
+    const activeSplashes = rain > 0.06 ? Math.max(30, Math.floor(rain * SPLASH_POOL)) : 0;
+    if (activeSplashes === 0) {
+      splashMesh.visible = false;
+    } else {
+      splashMesh.visible = true;
+      splashMesh.count = activeSplashes;
+      splashMat.opacity = Math.min(0.42, 0.16 + rain * 0.26);
+      for (let i = 0; i < activeSplashes; i++) {
+        splife[i] -= dt;
+        if (splife[i] <= 0) {
+          splife[i] = 0.16 + Math.random() * 0.14;
+          const ox = (Math.random() - 0.5) * 28;
+          const oz = (Math.random() - 0.5) * 28;
+          const wxPos = playerX + ox;
+          const wzPos = playerZ + oz;
+          const proj = track.projectOntoTrack(wxPos, wzPos, undefined, playerY);
+          if (proj.absDist <= TRACK_HALF_WIDTH + 1.2) {
+            spx[i] = wxPos;
+            spz[i] = wzPos;
+            spy[i] = proj.groundY + 0.03;
+          } else {
+            spy[i] = -60;
+          }
+        }
+        const prog = 1 - Math.max(0, Math.min(1, splife[i] / 0.30));
+        dummy.position.set(spx[i], spy[i], spz[i]);
+        dummy.rotation.set(0, 0, 0);
+        dummy.scale.setScalar(spy[i] < -40 ? 0 : 0.4 + prog * 1.35);
+        dummy.updateMatrix();
+        splashMesh.setMatrixAt(i, dummy.matrix);
+      }
+      splashMesh.instanceMatrix.needsUpdate = true;
+    }
   };
 
   const updateMarshals = (flagEvents: MarshalRaceEvents, time: number) => {
@@ -2231,9 +2362,16 @@ export function buildGrandPrixWorld(
 
   let heliOrbit = 0;
   const sunOffset = sunDir.clone().multiplyScalar(200);
-  const updateEnvironment = (dt: number, playerX: number, playerZ: number) => {
+  const updateEnvironment = (
+    dt: number,
+    playerX: number,
+    playerZ: number,
+    playerY = 0,
+    playerSpeed = 0,
+    playerHeading = 0,
+  ) => {
     keySun.position.set(playerX + sunOffset.x, sunOffset.y, playerZ + sunOffset.z);
-    keySun.target.position.set(playerX, 0, playerZ);
+    keySun.target.position.set(playerX, playerY, playerZ);
     keySun.target.updateMatrixWorld();
 
     if (ferrisWheelGroup) {
@@ -2245,6 +2383,39 @@ export function buildGrandPrixWorld(
     heliGroup.rotation.y = -heliOrbit;
     heliRotor.rotation.y += 28 * dt;
     heliRotorCross.rotation.y += 28 * dt;
+
+    // 3D High-Speed Aero Wind Streaks above 158 km/h (44 m/s)
+    if (playerSpeed > 44) {
+      const speedNorm = Math.min(1, (playerSpeed - 44) / 48);
+      windMesh.visible = true;
+      windMesh.count = Math.max(18, Math.floor(speedNorm * WIND_POOL));
+      windMat.opacity = 0.12 + speedNorm * 0.30;
+      const fwdX = Math.sin(playerHeading);
+      const fwdZ = Math.cos(playerHeading);
+      const rightX = -Math.cos(playerHeading);
+      const rightZ = Math.sin(playerHeading);
+      const flowSpeed = playerSpeed * 1.35;
+      for (let i = 0; i < windMesh.count; i++) {
+        wz[i] -= flowSpeed * dt;
+        if (wz[i] < -12) {
+          wz[i] += 36;
+          const angle = Math.random() * Math.PI * 2;
+          const rad = 2.6 + Math.random() * 5.2;
+          wx[i] = Math.cos(angle) * rad;
+          wy[i] = 0.6 + Math.random() * 3.4;
+        }
+        const sx = playerX + rightX * wx[i] + fwdX * wz[i];
+        const sz = playerZ + rightZ * wx[i] + fwdZ * wz[i];
+        dummy.position.set(sx, playerY + wy[i], sz);
+        dummy.rotation.set(0, playerHeading, 0);
+        dummy.scale.set(1, 1, 0.75 + speedNorm * 0.9);
+        dummy.updateMatrix();
+        windMesh.setMatrixAt(i, dummy.matrix);
+      }
+      windMesh.instanceMatrix.needsUpdate = true;
+    } else {
+      windMesh.visible = false;
+    }
   };
 
   let lastEvoVersion = -1;
@@ -2262,11 +2433,17 @@ export function buildGrandPrixWorld(
       const dstRing = r * cols;
       for (let c = 0; c < cols; c++) {
         const rubber = evo.rubberGrid[srcBase + c];
-        const shade = Math.max(0.36, 1.0 - rubber * 0.64);
+        const marbles = evo.marbleGrid[srcBase + c];
+        const grooveDarken = Math.max(0.36, 1.0 - rubber * 0.62);
+        // Subtle warm dusty tint & darkened speckled tone where loose marbles accumulate off-line
+        const marbleTint = Math.min(0.28, marbles * 0.34);
+        const shadeR = Math.max(0.34, grooveDarken - marbleTint * 0.22);
+        const shadeG = Math.max(0.32, grooveDarken * 0.99 - marbleTint * 0.34);
+        const shadeB = Math.max(0.30, grooveDarken * 0.97 - marbleTint * 0.46);
         const idx3 = (dstRing + c) * 3;
-        arr[idx3] = shade;
-        arr[idx3 + 1] = shade * 0.99;
-        arr[idx3 + 2] = shade * 0.97;
+        arr[idx3] = shadeR;
+        arr[idx3 + 1] = shadeG;
+        arr[idx3 + 2] = shadeB;
       }
     }
     colorAttr.needsUpdate = true;

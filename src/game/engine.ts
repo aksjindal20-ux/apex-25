@@ -7,8 +7,10 @@ import { raceEngineer } from './engineer';
 import {
   createTrackEvolutionState,
   depositTrackRubber,
+  sampleTrackEvolutionGrip,
   stepTrackEvolution,
   TrackEvolutionState,
+  TrackSurfaceZone,
 } from './evolution';
 import { createInitialFlagState, MarshalRaceEvents, stepFlagState } from './flags';
 import { pollGamepad } from './gamepad';
@@ -41,6 +43,7 @@ import type {
   TyreCompound,
   TyreTelemetryPoint,
   WeatherCondition,
+  WeatherMode,
   WeatherState,
 } from './types';
 import { buildGrandPrixWorld, WorldHandles } from './worldBuilder';
@@ -63,6 +66,7 @@ const DEFAULT_UPGRADES: CareerUpgrades = {
 export interface EngineCallbacks {
   onHudUpdate: (snapshot: HudSnapshot) => void;
   onPhaseChange: (phase: GamePhase, summary?: FinalRaceSummary) => void;
+  onTitleEnter?: () => void;
 }
 
 export class F1GameEngine {
@@ -89,10 +93,13 @@ export class F1GameEngine {
   private pitState!: PitStopState;
   private raceProgress!: RaceProgress;
   private weather: WeatherState = createInitialWeatherState('MONZA');
+  private weatherMode: WeatherMode = 'DYNAMIC';
   private weatherManualOverride = false;
   private flagEvents: MarshalRaceEvents = createInitialFlagState();
   private trackEvolution: TrackEvolutionState = createTrackEvolutionState(this.activeTrack.samples);
   private evoMeshAccum = 0;
+  private playerSurfaceZone: TrackSurfaceZone = 'NEUTRAL';
+  private playerEvoGripDeltaPct = 0;
   private steeringSensitivity = (() => {
     try {
       const raw = Number(localStorage.getItem('apex25_steer_sens'));
@@ -131,7 +138,7 @@ export class F1GameEngine {
   private inputSampleTimer = 0;
   private lastSteerInput = 0;
   private shapedKeySteer = 0;
-  private camSpeedDist = 7.05;
+  private camSpeedDist = 5.75;
   private physicsAccum = 0;
   private prevPlayerPose = {
     x: 0,
@@ -283,7 +290,11 @@ export class F1GameEngine {
     if (this.phase === 'title' && code === 'Enter') {
       const activeTag = document.activeElement?.tagName;
       if (activeTag !== 'BUTTON' && activeTag !== 'INPUT') {
-        this.startRace(this.startingCompound, this.activeTrackId, false);
+        if (this.callbacks.onTitleEnter) {
+          this.callbacks.onTitleEnter();
+        } else {
+          this.startRace(this.startingCompound, this.activeTrackId, false);
+        }
       }
       return;
     }
@@ -436,10 +447,27 @@ export class F1GameEngine {
   cycleWeather(): void {
     const order: WeatherCondition[] = ['DRY', 'DRIZZLE', 'RAIN', 'STORM'];
     const next = order[(order.indexOf(this.weather.condition) + 1) % order.length];
+    this.weatherMode = next;
     this.weatherManualOverride = true;
     setWeatherConditionImmediate(this.weather, next, this.activeTrackId);
     this.world.updateWeatherVisuals(this.weather, this.playerCar.x, this.playerCar.y, this.playerCar.z, 0.016);
     this.audio.playBeep(next === 'DRY' ? 760 : 520, 0.06, 0.14);
+    this.pushHudSnapshot(true);
+  }
+
+  setWeatherMode(mode: WeatherMode): void {
+    this.weatherMode = mode;
+    if (mode === 'DYNAMIC') {
+      this.weatherManualOverride = false;
+      this.weather = createInitialWeatherState(this.activeTrackId);
+    } else {
+      this.weatherManualOverride = true;
+      setWeatherConditionImmediate(this.weather, mode, this.activeTrackId);
+    }
+    if (this.playerCar && this.world) {
+      this.world.updateWeatherVisuals(this.weather, this.playerCar.x, this.playerCar.y, this.playerCar.z, 0.016);
+      this.renderer.render(this.scene, this.camera);
+    }
     this.pushHudSnapshot(true);
   }
 
@@ -472,6 +500,7 @@ export class F1GameEngine {
       upgrades?: CareerUpgrades;
       teamId?: F1TeamId;
       driverSlot?: 0 | 1;
+      weatherMode?: WeatherMode;
     },
   ): void {
     this.audio.unlock();
@@ -480,6 +509,9 @@ export class F1GameEngine {
     }
     this.activeCareerMode = options?.careerMode ?? false;
     this.activeUpgrades = options?.upgrades ? { ...options.upgrades } : { ...DEFAULT_UPGRADES };
+    if (options?.weatherMode !== undefined) {
+      this.weatherMode = options.weatherMode;
+    }
     if (options?.teamId !== undefined) {
       const slot = options.driverSlot ?? this.activeDriverSlot;
       if (options.teamId !== this.activeTeamId || slot !== this.activeDriverSlot) {
@@ -502,7 +534,15 @@ export class F1GameEngine {
     this.startRace(this.startingCompound, this.activeTrackId, false, {
       careerMode: this.activeCareerMode,
       upgrades: this.activeUpgrades,
+      weatherMode: this.weatherMode,
     });
+  }
+
+  pauseRace(): void {
+    if (this.phase === 'playing') {
+      this.keysHeld.clear();
+      this.setPhase('paused');
+    }
   }
 
   resumeRace(): void {
@@ -550,23 +590,26 @@ export class F1GameEngine {
     this.slipstreamActive = false;
     this.lastSteerInput = 0;
     this.shapedKeySteer = 0;
-    this.camSpeedDist = 7.05;
+    this.camSpeedDist = 5.75;
     this.physicsAccum = 0;
     this.inputTelemetry = [];
     this.inputSampleTimer = 0;
     this.weather = createInitialWeatherState(this.activeTrackId);
-    this.weatherManualOverride = false;
+    if (this.weatherMode !== 'DYNAMIC') {
+      this.weatherManualOverride = true;
+      setWeatherConditionImmediate(this.weather, this.weatherMode, this.activeTrackId);
+    } else {
+      this.weatherManualOverride = false;
+    }
     this.flagEvents = createInitialFlagState();
     this.trackEvolution = createTrackEvolutionState(this.activeTrack.samples);
     this.evoMeshAccum = 0;
+    this.playerSurfaceZone = 'NEUTRAL';
+    this.playerEvoGripDeltaPct = 0;
     this.aiIncidentTimer = 18;
     raceEngineer.resetSession();
     raceEngineer.setEnabled(false);
     raceEngineer.setMuted(true);
-
-    this.world.updateWeatherVisuals(this.weather, 0, 0, 0, 0.016);
-    this.world.updateMarshals(this.flagEvents, 0);
-    this.world.updateTrackEvolution(this.trackEvolution);
 
     // 22-car F1 Grid: Rivals occupy P1..P21 (slots 0..20), Player starts P22 (slot 21)
     const playerGrid = this.activeTrack.getStartGridTransform(21);
@@ -578,7 +621,18 @@ export class F1GameEngine {
       compound,
     );
     this.chaseHeading = playerGrid.heading;
-    const initProj = this.activeTrack.projectOntoTrack(this.playerCar.x, this.playerCar.z);
+    this.camera.fov = 59;
+    this.camera.updateProjectionMatrix();
+    this.playerVisual.root.visible = true;
+    for (const rv of this.rivalVisuals) {
+      rv.root.visible = true;
+    }
+
+    this.world.updateWeatherVisuals(this.weather, playerGrid.x, playerGrid.y, playerGrid.z, 0.016);
+    this.world.updateMarshals(this.flagEvents, 0);
+    this.world.updateTrackEvolution(this.trackEvolution);
+
+    const initProj = this.activeTrack.projectOntoTrack(this.playerCar.x, this.playerCar.z, 0.99, this.playerCar.y);
     this.prevSplineT = initProj.sample.t;
 
     const urlLaps = Number(new URLSearchParams(window.location.search).get('laps'));
@@ -771,7 +825,14 @@ export class F1GameEngine {
   private updateNonRaceFrame(dt: number, nowMs: number, wallDt = dt): void {
     this.simTime += dt;
     this.cameraTrauma = Math.max(0, this.cameraTrauma - 1.8 * dt);
-    this.world.updateEnvironment(dt, this.playerCar.x, this.playerCar.z);
+    this.world.updateEnvironment(
+      dt,
+      this.playerCar.x,
+      this.playerCar.z,
+      this.playerCar.y,
+      this.playerCar.speed,
+      this.playerCar.heading,
+    );
     this.world.updateWeatherVisuals(this.weather, this.playerCar.x, this.playerCar.y, this.playerCar.z, dt);
     this.world.updateMarshals(this.flagEvents, this.simTime);
 
@@ -877,7 +938,14 @@ export class F1GameEngine {
   private stepRaceSimulation(dt: number): void {
     this.simTime += dt;
     this.cameraTrauma = Math.max(0, this.cameraTrauma - 1.8 * dt);
-    this.world.updateEnvironment(dt, this.playerCar.x, this.playerCar.z);
+    this.world.updateEnvironment(
+      dt,
+      this.playerCar.x,
+      this.playerCar.z,
+      this.playerCar.y,
+      this.playerCar.speed,
+      this.playerCar.heading,
+    );
     stepWeatherState(this.weather, dt, this.activeTrackId, this.raceProgress.totalRaceTime, this.weatherManualOverride);
     this.world.updateWeatherVisuals(this.weather, this.playerCar.x, this.playerCar.y, this.playerCar.z, dt);
     this.world.updateMarshals(this.flagEvents, this.simTime);
@@ -909,12 +977,12 @@ export class F1GameEngine {
       const spd = this.playerCar.speed;
       const isReleasing = keySteer === 0 || keySteer * this.shapedKeySteer < 0;
       const shapeRate = isReleasing
-        ? 14.5
+        ? 26.0
         : spd > 65
-          ? 4.2
+          ? 16.0
           : spd > 38
-            ? 6.4
-            : 9.2;
+            ? 19.0
+            : 24.0;
       this.shapedKeySteer += (keySteer - this.shapedKeySteer) * Math.min(1, shapeRate * dt);
       if (keySteer === 0 && Math.abs(this.shapedKeySteer) < 0.01) {
         this.shapedKeySteer = 0;
@@ -983,6 +1051,17 @@ export class F1GameEngine {
         this.weather.trackWetness,
         dt,
       );
+      const evoSample = sampleTrackEvolutionGrip(
+        this.trackEvolution,
+        projection.sample.t,
+        projection.lateralOffset,
+        this.weather.trackWetness,
+      );
+      this.playerSurfaceZone = evoSample.surfaceZone;
+      this.playerEvoGripDeltaPct = Math.round((evoSample.gripBonusMultiplier - 1) * 100);
+    } else {
+      this.playerSurfaceZone = 'NEUTRAL';
+      this.playerEvoGripDeltaPct = 0;
     }
 
     if (wallImpactSpeed > 6) {
@@ -1054,19 +1133,38 @@ export class F1GameEngine {
       ) {
         nearbyBlueFlag = true;
       }
+      const dy = Math.abs(this.playerCar.y - r.y);
       const minDist = 2.65;
-      if (dist > 0.01 && dist < minDist) {
+      if (dy < 2.2 && dist > 0.01 && dist < minDist) {
         const nx = dx / dist;
         const nz = dz / dist;
         const overlap = minDist - dist;
-        this.playerCar.x += nx * overlap * 0.75;
-        this.playerCar.z += nz * overlap * 0.75;
-        this.playerCar.vx += nx * 4.5;
-        this.playerCar.vz += nz * 4.5;
-        collisionImpact = Math.max(collisionImpact, 9.5);
-        this.cameraTrauma = Math.min(1, this.cameraTrauma + 0.28);
-        this.audio.playImpact(0.7);
-        this.world.spawnParticles((this.playerCar.x + r.x) * 0.5, 0.4, (this.playerCar.z + r.z) * 0.5, 0, 2, 0, 0xfacc15, 7);
+        this.playerCar.x += nx * overlap * 0.7;
+        this.playerCar.z += nz * overlap * 0.7;
+        const rVx = Math.sin(r.heading) * r.speed;
+        const rVz = Math.cos(r.heading) * r.speed;
+        const relVn = (this.playerCar.vx - rVx) * nx + (this.playerCar.vz - rVz) * nz;
+        if (relVn < 0) {
+          const impulse = Math.min(7.5, -relVn * 0.55 + 1.2);
+          this.playerCar.vx += nx * impulse;
+          this.playerCar.vz += nz * impulse;
+          const impactMag = Math.abs(relVn);
+          collisionImpact = Math.max(collisionImpact, impactMag);
+          if (impactMag > 3.5) {
+            this.cameraTrauma = Math.min(1, this.cameraTrauma + Math.min(0.32, impactMag * 0.025));
+            this.audio.playImpact(Math.min(1, impactMag / 16));
+            this.world.spawnParticles(
+              (this.playerCar.x + r.x) * 0.5,
+              this.playerCar.y + 0.4,
+              (this.playerCar.z + r.z) * 0.5,
+              0,
+              2,
+              0,
+              0xfacc15,
+              7,
+            );
+          }
+        }
       }
     }
 
@@ -1101,21 +1199,47 @@ export class F1GameEngine {
     if (this.playerCar.speed > 14 && (Math.abs(this.playerCar.slipAngleDeg) > 8.5 || this.playerCar.surface === 'OFFTRACK')) {
       const col = this.playerCar.surface === 'OFFTRACK' ? 0x78716c : 0xe2e8f0;
       this.world.spawnParticles(this.playerCar.x, this.playerCar.y + 0.15, this.playerCar.z, 0, 0.6, 0, col, 2);
-    } else if (isWet && this.playerCar.speed > 16) {
-      const rx = this.playerCar.x - Math.sin(this.playerCar.heading) * 2.0;
-      const rz = this.playerCar.z - Math.cos(this.playerCar.heading) * 2.0;
-      this.world.spawnParticles(rx, this.playerCar.y + 0.25, rz, -this.playerCar.vx * 0.2, 1.8, -this.playerCar.vz * 0.2, 0xdbeafe, 3);
+    } else if (
+      this.playerSurfaceZone === 'MARBLES' &&
+      this.playerCar.speed > 26 &&
+      !isWet &&
+      Math.random() < 0.45
+    ) {
+      const rx = this.playerCar.x - Math.sin(this.playerCar.heading) * 1.6;
+      const rz = this.playerCar.z - Math.cos(this.playerCar.heading) * 1.6;
+      this.world.spawnParticles(rx, this.playerCar.y + 0.12, rz, -this.playerCar.vx * 0.1, 0.75, -this.playerCar.vz * 0.1, 0xa8a29e, 2);
     } else if (this.playerCar.speed > 74 && Math.random() < 0.35) {
       const rx = this.playerCar.x - Math.sin(this.playerCar.heading) * 1.8;
       const rz = this.playerCar.z - Math.cos(this.playerCar.heading) * 1.8;
       this.world.spawnParticles(rx, this.playerCar.y + 0.1, rz, -this.playerCar.vx * 0.15, 0.9, -this.playerCar.vz * 0.15, 0xfbbf24, 2);
     }
-    if (isWet) {
+    if (isWet && this.playerCar.speed > 10) {
+      const sFwdX = Math.sin(this.playerCar.heading);
+      const sFwdZ = Math.cos(this.playerCar.heading);
+      const sRightX = -sFwdZ;
+      const sRightZ = sFwdX;
+      const puddleBoost = this.playerCar.inPuddle ? 4 : 0;
+      const sprayCount = (this.weather.rainIntensity > 0.45 || this.weather.trackWetness > 0.5 ? 3 : 2) + puddleBoost;
+      // Dual rear-wheel rooster-tail plumes
+      for (const side of [-0.82, 0.82]) {
+        const wx = this.playerCar.x - sFwdX * 1.85 + sRightX * side;
+        const wz = this.playerCar.z - sFwdZ * 1.85 + sRightZ * side;
+        this.world.spawnParticles(
+          wx,
+          this.playerCar.y + 0.24,
+          wz,
+          -this.playerCar.vx * 0.16,
+          1.9 + (this.playerCar.inPuddle ? 1.3 : 0),
+          -this.playerCar.vz * 0.16,
+          0xe0f2fe,
+          sprayCount,
+        );
+      }
       for (const r of this.rivals) {
-        if (r.speed > 26 && Math.hypot(r.x - this.playerCar.x, r.z - this.playerCar.z) < 85 && Math.random() < 0.45) {
-          const rx = r.x - Math.sin(r.heading) * 2.1;
-          const rz = r.z - Math.cos(r.heading) * 2.1;
-          this.world.spawnParticles(rx, r.y + 0.25, rz, 0, 1.7, 0, 0xcbd5e1, 2);
+        if (r.speed > 18 && Math.hypot(r.x - this.playerCar.x, r.z - this.playerCar.z) < 110 && Math.random() < 0.72) {
+          const rx = r.x - Math.sin(r.heading) * 2.0;
+          const rz = r.z - Math.cos(r.heading) * 2.0;
+          this.world.spawnParticles(rx, r.y + 0.26, rz, 0, 2.2, 0, 0xdbeafe, 3);
         }
       }
     }
@@ -1254,7 +1378,14 @@ export class F1GameEngine {
         const podiumBonus = pos === 1 ? 260 : pos === 2 ? 190 : pos === 3 ? 140 : 0;
         const creditsEarned = this.activeCareerMode ? Math.max(75, 220 - pos * 6 + podiumBonus) : 0;
 
-        // Spawn 3D Podium Ceremony near Start/Finish Straight
+        // Spawn 3D Podium Ceremony near Start/Finish Straight and hide grid cars cleanly
+        this.playerVisual.root.visible = false;
+        for (const rv of this.rivalVisuals) {
+          rv.root.visible = false;
+        }
+        this.camera.fov = 62;
+        this.camera.updateProjectionMatrix();
+
         const s0 = this.activeTrack.getSampleAtT(0.008);
         const anchorPos = new THREE.Vector3(s0.x, s0.y + 0.02, s0.z);
         const anchorHeading = Math.atan2(-s0.tx, -s0.tz);
@@ -1427,18 +1558,19 @@ export class F1GameEngine {
     const chX = Math.sin(this.chaseHeading);
     const chZ = Math.cos(this.chaseHeading);
 
-    const desiredDist = 7.05 + Math.min(0.75, (this.playerCar.speed / 95) * 0.75);
-    this.camSpeedDist += (desiredDist - this.camSpeedDist) * Math.min(1, 5.5 * dt);
+    const desiredDist = 6.45 - Math.min(0.65, (this.playerCar.speed / 95) * 0.65);
+    this.camSpeedDist += (desiredDist - this.camSpeedDist) * Math.min(1, 6.2 * dt);
 
-    let targetFov = 62 + Math.min(12, (this.playerCar.speed / 95) * 12);
-    if (this.playerCar.drsOpen || this.playerCar.ersDeploying) targetFov += 3.2;
-    this.camera.fov += (targetFov - this.camera.fov) * Math.min(1, 6.5 * dt);
+    const speedRatio = Math.min(1, this.playerCar.speed / 92);
+    let targetFov = 58 + Math.pow(speedRatio, 1.12) * 23.0;
+    if (this.playerCar.drsOpen || this.playerCar.ersDeploying) targetFov += 4.5;
+    this.camera.fov += (targetFov - this.camera.fov) * Math.min(1, 7.2 * dt);
     this.camera.updateProjectionMatrix();
 
     if (this.cameraMode === 'CHASE') {
-      // Bolt directly to interpolated car coordinates so speed-induced dt variance causes ZERO car jitter
-      _camCurrPos.set(px - chX * this.camSpeedDist, py + 2.38, pz - chZ * this.camSpeedDist);
-      _camCurrLook.set(px + chX * 14, py + 0.96, pz + chZ * 14);
+      // Bolt directly to interpolated car coordinates framed cleanly above the bottom telemetry bar
+      _camCurrPos.set(px - chX * this.camSpeedDist, py + 2.58, pz - chZ * this.camSpeedDist);
+      _camCurrLook.set(px + chX * 10.5, py - 0.52, pz + chZ * 10.5);
     } else if (this.cameraMode === 'TCAM') {
       _camCurrPos.set(px - fwdX * 0.40, py + 1.32, pz - fwdZ * 0.40);
       _camCurrLook.set(px + fwdX * 28, py + 0.72, pz + fwdZ * 28);
@@ -1454,11 +1586,16 @@ export class F1GameEngine {
       _camCurrLook.lerp(_camTargetLook, 1 - Math.exp(-10.0 * dt));
     }
 
-    const kerbVib = this.playerCar.surface === 'KERB' && this.playerCar.speed > 14 ? Math.sin(this.simTime * 54) * 0.011 : 0;
+    const speedRumble =
+      this.playerCar.speed > 48
+        ? Math.sin(this.simTime * 74) * 0.008 * Math.min(1, (this.playerCar.speed - 48) / 45)
+        : 0;
+    const puddleVib = this.playerCar.inPuddle ? Math.sin(this.simTime * 56) * 0.015 : 0;
+    const kerbVib = this.playerCar.surface === 'KERB' && this.playerCar.speed > 14 ? Math.sin(this.simTime * 54) * 0.012 : 0;
     const traumaVib =
       this.cameraTrauma > 0.01 ? Math.sin(this.simTime * 46) * (this.cameraTrauma * this.cameraTrauma * 0.16) : 0;
 
-    this.camera.position.set(_camCurrPos.x, _camCurrPos.y + kerbVib + traumaVib, _camCurrPos.z);
+    this.camera.position.set(_camCurrPos.x, _camCurrPos.y + kerbVib + puddleVib + speedRumble + traumaVib, _camCurrPos.z);
     this.camera.lookAt(_camCurrLook);
   }
 
@@ -1491,10 +1628,13 @@ export class F1GameEngine {
       inPitLane: this.playerCar.inPitLane,
       surface: this.playerCar.surface,
       trackEvolutionPct: Math.round(this.trackEvolution.sessionProgress * 100),
+      evoSurfaceZone: this.playerSurfaceZone,
+      evoGripDeltaPct: this.playerEvoGripDeltaPct,
       steeringSensitivity: Number(this.steeringSensitivity.toFixed(2)),
       gamepadConnected: this.gamepadConnected,
       engineerRadio: null,
       weather: { ...this.weather },
+      puddleAquaplane: this.playerCar.inPuddle,
       flags: {
         activeBanner: this.flagEvents.activeBanner ? { ...this.flagEvents.activeBanner } : null,
         sectorFlags: [
@@ -1612,6 +1752,7 @@ export class F1GameEngine {
         }
       }
     });
+    this.scene.environment?.dispose();
     this.renderer.dispose();
     if (this.renderer.domElement.parentNode) {
       this.renderer.domElement.parentNode.removeChild(this.renderer.domElement);

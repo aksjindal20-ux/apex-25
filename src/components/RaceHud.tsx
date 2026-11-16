@@ -74,7 +74,7 @@ export const RaceHud: React.FC<RaceHudProps> = ({
     const pad = 28;
     const width = maxX - minX + pad * 2;
     const height = maxZ - minZ + pad * 2;
-    const scale = 128 / Math.max(width, height);
+    const scale = 128 / Math.max(1, width, height);
     const toSvg = (x: number, z: number) => ({
       sx: (maxX - x + pad) * scale + 6,
       sy: (maxZ - z + pad) * scale + 6,
@@ -150,8 +150,85 @@ export const RaceHud: React.FC<RaceHudProps> = ({
     { label: 'RR', ...hud.tyres.rr },
   ];
 
+  const speedBurstAlpha =
+    hud.speedKmh > 165 ? Math.min(0.62, ((hud.speedKmh - 165) / 160) * 0.62) : 0;
+  const visorRainAlpha =
+    hud.weather.rainIntensity > 0.08 ? Math.min(0.85, 0.22 + hud.weather.rainIntensity * 0.63) : 0;
+
   return (
     <div className="fixed inset-0 pointer-events-none z-10 p-4 md:p-5 flex flex-col justify-between">
+      {/* Peripheral High-Speed Radial Motion Streaks (>165 km/h) */}
+      {speedBurstAlpha > 0.01 && (
+        <svg
+          aria-hidden="true"
+          viewBox="0 0 1000 1000"
+          preserveAspectRatio="none"
+          className="fixed inset-0 w-full h-full pointer-events-none"
+          style={{ opacity: speedBurstAlpha }}
+        >
+          {Array.from({ length: 28 }).map((_, idx) => {
+            const ang = (idx / 28) * Math.PI * 2;
+            const x1 = 500 + Math.cos(ang) * 355;
+            const y1 = 500 + Math.sin(ang) * 355;
+            const x2 = 500 + Math.cos(ang) * 580;
+            const y2 = 500 + Math.sin(ang) * 580;
+            return (
+              <line
+                key={idx}
+                x1={x1}
+                y1={y1}
+                x2={x2}
+                y2={y2}
+                stroke={idx % 3 === 0 ? '#38bdf8' : '#f8fafc'}
+                strokeWidth={idx % 2 === 0 ? 2.2 : 1.3}
+                strokeLinecap="round"
+                opacity={0.45 + (idx % 3) * 0.16}
+              />
+            );
+          })}
+        </svg>
+      )}
+
+      {/* Outer Visor Raindrop Streaks & Water Glaze during Rain / Storm */}
+      {visorRainAlpha > 0.02 && (
+        <svg
+          aria-hidden="true"
+          viewBox="0 0 1000 600"
+          preserveAspectRatio="none"
+          data-testid="hud-rain-overlay"
+          className="fixed inset-0 w-full h-full pointer-events-none"
+          style={{ opacity: visorRainAlpha }}
+        >
+          {[
+            [62, 74, 4.5, 22],
+            [118, 165, 3.2, 16],
+            [148, 412, 4.0, 24],
+            [86, 490, 3.6, 18],
+            [215, 58, 3.0, 14],
+            [785, 68, 3.5, 19],
+            [868, 134, 4.4, 24],
+            [932, 248, 3.8, 20],
+            [892, 435, 4.2, 22],
+            [810, 518, 3.2, 16],
+            [952, 82, 3.0, 15],
+            [44, 295, 4.2, 21],
+          ].map(([cx, cy, rx, ry], i) => (
+            <g key={i}>
+              <ellipse cx={cx} cy={cy} rx={rx} ry={ry * 0.35} fill="rgba(224,242,254,0.42)" />
+              <line
+                x1={cx}
+                y1={cy}
+                x2={cx + 6}
+                y2={cy + ry * 1.4}
+                stroke="rgba(186,230,253,0.48)"
+                strokeWidth="2"
+                strokeLinecap="round"
+              />
+            </g>
+          ))}
+        </svg>
+      )}
+
       {/* Top Row: Broadcast Position/Lap Tower (Left) + Status/Radio (Center) + Minimap & Utility Controls (Right) */}
       <div className="flex items-start justify-between gap-4">
         {/* Top-Left Broadcast Timing Tower */}
@@ -285,6 +362,15 @@ export const RaceHud: React.FC<RaceHudProps> = ({
           {hud.pitLimiter && !hud.pit.active && (
             <div className="bg-amber-500 text-black font-black tracking-[0.18em] text-xs px-4 py-1.5 rounded-sm shadow-lg uppercase">
               Pit Limiter Active · 80 km/h · Drive Into Yellow Pit Box
+            </div>
+          )}
+
+          {hud.puddleAquaplane && (
+            <div
+              data-testid="hud-aquaplane-alert"
+              className="bg-sky-500/90 text-slate-950 font-black tracking-[0.16em] text-[11px] px-3.5 py-1 rounded-sm border border-sky-200 shadow-lg uppercase"
+            >
+              Standing Water · Aquaplaning Risk
             </div>
           )}
 
@@ -479,6 +565,29 @@ export const RaceHud: React.FC<RaceHudProps> = ({
                 GRIP {Math.round(hud.weather.gripMultiplier * 100)}%
               </span>
             </div>
+            <div className="mt-1 flex items-center justify-between text-[9px] font-mono font-bold tracking-wider px-1.5 py-0.5 rounded-xs border border-white/10 bg-black/45">
+              <span className="text-slate-400">LINE</span>
+              <span
+                data-testid="hud-surface-zone"
+                className={
+                  hud.evoSurfaceZone === 'GROOVE'
+                    ? 'text-emerald-300'
+                    : hud.evoSurfaceZone === 'MARBLES'
+                      ? 'text-orange-400'
+                      : hud.evoSurfaceZone === 'WET_GROOVE'
+                        ? 'text-sky-300'
+                        : 'text-slate-300'
+                }
+              >
+                {hud.evoSurfaceZone === 'GROOVE'
+                  ? `GROOVE ${hud.evoGripDeltaPct >= 0 ? `+${hud.evoGripDeltaPct}%` : `${hud.evoGripDeltaPct}%`}`
+                  : hud.evoSurfaceZone === 'MARBLES'
+                    ? `MARBLES ${hud.evoGripDeltaPct}%`
+                    : hud.evoSurfaceZone === 'WET_GROOVE'
+                      ? `WET LINE ${hud.evoGripDeltaPct}%`
+                      : 'CLEAN ASPHALT'}
+              </span>
+            </div>
             <div className="mt-1 grid grid-cols-3 gap-1 text-[8px] font-black tracking-wider text-center">
               {hud.flags.sectorFlags.map((sf) => {
                 const cls =
@@ -593,7 +702,7 @@ export const RaceHud: React.FC<RaceHudProps> = ({
 
         {/* Bottom-Center: Live Scrolling Input Telemetry Overlay (Throttle, Brake, Steering, ERS/DRS) */}
         {showInputTelemetry && (
-          <div className="hidden md:flex justify-center flex-1 pointer-events-none">
+          <div className="hidden md:flex justify-center flex-1 min-w-0 pointer-events-none">
             <InputTelemetryPanel
               throttle={hud.throttle}
               brake={hud.brake}

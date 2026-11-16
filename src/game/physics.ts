@@ -153,7 +153,7 @@ export function setWeatherConditionImmediate(weather: WeatherState, condition: W
   weather.trackWetness = spec.wet;
   weather.ambientTemp = Math.max(10, climate.ambient - spec.cool * 0.45);
   weather.trackTemp = Math.max(12, climate.track - spec.cool);
-  weather.gripMultiplier = Number((1 - weather.trackWetness * 0.28).toFixed(3));
+  weather.gripMultiplier = Number((1 - weather.trackWetness * 0.34).toFixed(3));
   weather.forecast = spec.forecast;
 }
 
@@ -168,39 +168,39 @@ export function stepWeatherState(
 
   if (!manualOverride) {
     if (trackId === 'SPA') {
-      if (elapsedRaceSec > 48) {
-        weather.targetRainIntensity = 0.78;
+      if (elapsedRaceSec > 34) {
+        weather.targetRainIntensity = 0.84;
         weather.forecast = 'ARDENNES STORM';
-      } else if (elapsedRaceSec > 28) {
-        weather.targetRainIntensity = 0.52;
+      } else if (elapsedRaceSec > 18) {
+        weather.targetRainIntensity = 0.56;
         weather.forecast = 'RAIN AT EAU ROUGE';
-      } else if (elapsedRaceSec > 14) {
-        weather.targetRainIntensity = 0.2;
+      } else if (elapsedRaceSec > 7) {
+        weather.targetRainIntensity = 0.24;
         weather.forecast = 'DRIZZLE APPROACHING';
       }
-    } else if (trackId === 'SILVERSTONE') {
-      if (elapsedRaceSec > 42) {
-        weather.targetRainIntensity = 0.54;
-        weather.forecast = 'SILVERSTONE SHOWER';
-      } else if (elapsedRaceSec > 20) {
-        weather.targetRainIntensity = 0.18;
+    } else if (trackId === 'SILVERSTONE' || trackId === 'INTERLAGOS' || trackId === 'SUZUKA') {
+      if (elapsedRaceSec > 30) {
+        weather.targetRainIntensity = 0.62;
+        weather.forecast = 'HEAVY RAIN SHOWER';
+      } else if (elapsedRaceSec > 14) {
+        weather.targetRainIntensity = 0.24;
         weather.forecast = 'DARK CLOUDS INBOUND';
       }
-    } else if (elapsedRaceSec > 55) {
-      weather.targetRainIntensity = 0.18;
-      weather.forecast = 'PASSING DRIZZLE';
+    } else if (elapsedRaceSec > 36) {
+      weather.targetRainIntensity = 0.32;
+      weather.forecast = 'PASSING SHOWER';
     }
   }
 
-  const rainRate = weather.targetRainIntensity > weather.rainIntensity ? 0.14 : 0.18;
+  const rainRate = weather.targetRainIntensity > weather.rainIntensity ? 0.18 : 0.18;
   weather.rainIntensity += (weather.targetRainIntensity - weather.rainIntensity) * Math.min(1, rainRate * dt);
   if (Math.abs(weather.targetRainIntensity - weather.rainIntensity) < 0.005) {
     weather.rainIntensity = weather.targetRainIntensity;
   }
 
   if (weather.rainIntensity > 0.04) {
-    const wetAccumRate = 0.032 * weather.rainIntensity;
-    const wetCap = Math.min(1, 0.22 + weather.rainIntensity * 0.82);
+    const wetAccumRate = 0.045 * weather.rainIntensity;
+    const wetCap = Math.min(1, 0.24 + weather.rainIntensity * 0.82);
     weather.trackWetness = Math.min(1, weather.trackWetness + (wetCap - weather.trackWetness) * wetAccumRate * 6 * dt);
   } else {
     weather.trackWetness = Math.max(0, weather.trackWetness - 0.015 * dt);
@@ -212,7 +212,7 @@ export function stepWeatherState(
   weather.ambientTemp += (targetAmb - weather.ambientTemp) * Math.min(1, 0.5 * dt);
   weather.trackTemp += (targetTrack - weather.trackTemp) * Math.min(1, 0.45 * dt);
 
-  weather.gripMultiplier = Number((1 - weather.trackWetness * 0.28).toFixed(3));
+  weather.gripMultiplier = Number((1 - weather.trackWetness * 0.34).toFixed(3));
   weather.condition = weatherConditionFromRain(weather.rainIntensity, weather.trackWetness);
 }
 
@@ -262,6 +262,7 @@ export function createInitialCarState(
     inPitBox: false,
     surface: 'ASPHALT',
     slipAngleDeg: 0,
+    inPuddle: false,
     tyres: createTyreSet(compound, 78),
   };
 }
@@ -307,7 +308,8 @@ export function computeTyreWearGripFactor(condition: number, cliffThreshold: num
 }
 
 export function computeAeroDownforceMultiplier(speedMs: number): number {
-  return 1.0 + 0.00027 * speedMs * speedMs;
+  const eff = Math.min(Math.abs(speedMs), 86);
+  return 1.0 + 0.00028 * eff * eff;
 }
 
 export function computePacejkaLateralFactor(slipAngleRad: number): number {
@@ -355,20 +357,39 @@ function updateCornerTyre(
  */
 export function computeCompoundWetGripModifier(compound: TyreCompound, trackWetness: number): number {
   if (compound === 'INTERMEDIATE') {
-    // Peak grip when damp/light rain (0.12 - 0.60 wetness), minor drop when bone dry or standing water
+    // Peak grip when damp/light rain (0.12 - 0.65 wetness), modest drop when bone dry or flooding
     if (trackWetness < 0.08) return 0.89;
-    if (trackWetness <= 0.62) return 1.07;
-    return Math.max(0.76, 1.07 - (trackWetness - 0.62) * 0.72);
+    if (trackWetness <= 0.65) return 1.11;
+    return Math.max(0.84, 1.11 - (trackWetness - 0.65) * 0.68);
   }
   if (compound === 'WET') {
-    // Excels in heavy rain and standing water (wetness >= 0.40)
-    if (trackWetness < 0.22) return 0.74;
-    if (trackWetness <= 0.48) return 0.96;
-    return 1.12;
+    // Excels in heavy rain and standing water (wetness >= 0.42)
+    if (trackWetness < 0.20) return 0.74;
+    if (trackWetness <= 0.46) return 0.99;
+    return 1.22;
   }
   // Slicks (Soft, Medium, Hard) — severe wet-weather & aquaplaning grip drop
   if (trackWetness < 0.05) return 1.0;
-  return Math.max(0.20, 1.0 - trackWetness * 1.62);
+  return Math.max(0.36, 1.0 - trackWetness * 0.88);
+}
+
+/**
+ * Deterministic standing-water puddle field along track dips and off-crown edges.
+ * Returns normalized puddle water depth 0..1.
+ */
+export function sampleStandingWaterDepth(
+  splineT: number,
+  lateralOffset: number,
+  trackWetness: number,
+): number {
+  if (trackWetness < 0.22) return 0;
+  const wave =
+    Math.sin(splineT * Math.PI * 38) * 0.55 +
+    Math.cos(splineT * Math.PI * 86 + 1.1) * 0.45;
+  const edgeBias = Math.min(1, Math.abs(lateralOffset) / 6.2);
+  const raw = wave * 0.64 + edgeBias * 0.46 - 0.46;
+  if (raw <= 0) return 0;
+  return Math.min(1, raw * 1.75) * Math.min(1, (trackWetness - 0.22) / 0.52);
 }
 
 export function stepCarPhysics(
@@ -385,7 +406,7 @@ export function stepCarPhysics(
   wallImpactSpeed: number;
 } {
   const clampedDt = Math.min(dt, 0.05);
-  const projection = track.projectOntoTrack(car.x, car.z, hintT);
+  const projection = track.projectOntoTrack(car.x, car.z, hintT, car.y);
   car.inPitLane = projection.inPitLane;
   car.inPitBox = projection.inPitBox;
   car.surface = projection.surface;
@@ -445,14 +466,14 @@ export function stepCarPhysics(
 
   const sens = Math.max(0.5, Math.min(2.0, input.steeringSensitivity ?? 1.25));
   const sensNorm = (sens - 0.5) / 1.5;
-  const baseMaxSteer = 0.28 + sensNorm * 0.24;
-  const speedRef = 22 + sensNorm * 32;
+  const baseMaxSteer = 0.60 + sensNorm * 0.22;
+  const speedRef = 31 + sensNorm * 19;
   const maxSteer = baseMaxSteer / (1 + Math.pow(car.speed / speedRef, 1.52));
-  const steerDir = vFwd < -0.5 ? -input.steer : input.steer;
+  const steerDir = vFwd < -1.0 ? -input.steer : input.steer;
   const targetSteer = steerDir * maxSteer;
   const returningToCenter = Math.abs(targetSteer) < 0.008;
   const steerRate =
-    (returningToCenter ? 19.0 : car.speed > 55 ? 9.8 : 12.6) * (0.68 + sensNorm * 0.88);
+    (returningToCenter ? 26.0 : car.speed > 55 ? 16.5 : 21.0) * (0.72 + sensNorm * 0.72);
   car.steerAngle += (targetSteer - car.steerAngle) * Math.min(1, steerRate * clampedDt);
 
   const spec = COMPOUND_SPECS[car.tyres.compound];
@@ -479,33 +500,54 @@ export function stepCarPhysics(
   const weatherGrip = weather ? weather.gripMultiplier : 1.0;
   const compoundWetMod = computeCompoundWetGripModifier(car.tyres.compound, trackWetness);
 
-  // High-speed aquaplaning instability on slicks in heavy rain
+  // Standing water puddles & high-speed aquaplaning instability on slicks in rain
   const isSlick = car.tyres.compound !== 'INTERMEDIATE' && car.tyres.compound !== 'WET';
-  const aquaplanePenalty =
-    isSlick && trackWetness > 0.38 && car.speed > 42
-      ? Math.max(0.68, 1.0 - (trackWetness - 0.38) * ((car.speed - 42) / 55) * 0.48)
-      : 1.0;
+  const puddleDepth =
+    car.surface === 'ASPHALT'
+      ? sampleStandingWaterDepth(projection.sample.t, projection.lateralOffset, trackWetness)
+      : 0;
+  car.inPuddle = puddleDepth > 0.14 && car.speed > 18;
 
-  const evoGrip =
+  const aquaplanePenalty =
+    isSlick && trackWetness > 0.24 && car.speed > 26
+      ? Math.max(
+          0.54,
+          1.0 -
+            puddleDepth * 0.36 -
+            Math.max(0, trackWetness - 0.24) * Math.min(1, (car.speed - 26) / 56) * 0.34,
+        )
+      : car.tyres.compound === 'INTERMEDIATE' && puddleDepth > 0.55 && car.speed > 55
+        ? 0.90
+        : 1.0;
+
+  const evoSample =
     evolution && car.surface === 'ASPHALT'
       ? sampleTrackEvolutionGrip(evolution, projection.sample.t, projection.lateralOffset, trackWetness)
-          .gripBonusMultiplier
-      : 1.0;
+      : null;
+  const evoGrip = evoSample ? evoSample.gripBonusMultiplier : 1.0;
+  const evoStability = evoSample ? evoSample.stabilityMultiplier : 1.0;
 
   const baseSurfaceGrip =
     car.surface === 'ASPHALT' || car.surface === 'PITLANE'
       ? 1.0
       : car.surface === 'KERB'
-        ? Math.max(0.74, 0.96 - trackWetness * 0.18)
-        : 0.62;
+        ? Math.max(0.68, 0.96 - trackWetness * 0.28)
+        : 0.58;
   const surfaceGrip = baseSurfaceGrip * weatherGrip * compoundWetMod * evoGrip * aquaplanePenalty;
 
-  const trailBrakeFrontBoost = 1 + car.brake * 0.15 - car.throttle * 0.04;
-  const weightRearBias = 1 + car.throttle * 0.12 - car.brake * 0.06;
+  const trailBrakeFrontBoost = 1 + car.brake * 0.18 - car.throttle * 0.03;
+  const weightRearBias = 1 + car.throttle * 0.14 - car.brake * 0.06;
 
   const downforceMult = computeAeroDownforceMultiplier(car.speed) * aeroUpgradeMult;
   const frontGrip = ((flGrip + frGrip) * 0.5) * spec.peakGrip * surfaceGrip * downforceMult * trailBrakeFrontBoost;
-  const rearGrip = ((rlGrip + rrGrip) * 0.5) * spec.peakGrip * surfaceGrip * downforceMult * weightRearBias;
+  // Loose marbles off the racing groove unsettle the rear axle first, causing realistic controllable sliding
+  const rearGrip =
+    ((rlGrip + rrGrip) * 0.5) *
+    spec.peakGrip *
+    surfaceGrip *
+    (0.86 + 0.14 * evoStability) *
+    downforceMult *
+    weightRearBias;
 
   const effectiveSpeed = Math.max(Math.abs(vFwd), 2.5);
   const halfWb = WHEELBASE_M * 0.5;
@@ -519,22 +561,24 @@ export function stepCarPhysics(
   const frontNormalForce = chassisMassKg * gAccel * 0.48;
   const rearNormalForce = chassisMassKg * gAccel * 0.52;
 
-  const latForceFront = -computePacejkaLateralFactor(alphaFront) * frontGrip * frontNormalForce * 2.04;
-  const latForceRear = -computePacejkaLateralFactor(alphaRear) * rearGrip * rearNormalForce * 2.22;
+  const latForceFront = -computePacejkaLateralFactor(alphaFront) * frontGrip * frontNormalForce * 2.48;
+  const latForceRear = -computePacejkaLateralFactor(alphaRear) * rearGrip * rearNormalForce * 2.62;
 
   let engineForce = 0;
   const pitCutoff = car.pitLimiter && vFwd >= PIT_LIMIT_SPEED_MS - 0.3;
   if (car.throttle > 0 && !pitCutoff) {
-    const ersMult = car.ersDeploying ? 1.2 : 1.0;
+    const ersMult = car.ersDeploying ? 1.22 : 1.0;
     const powerLimitedForce = (MAX_ENGINE_POWER_W * powerUpgradeMult * ersMult) / Math.max(car.speed, 11.5);
-    const maxTractionForce = rearGrip * (chassisMassKg * gAccel * 0.75) * 2.05;
+    const wetWheelspinCap = isSlick && trackWetness > 0.16 ? Math.max(0.42, 1.0 - trackWetness * 0.56) : 1.0;
+    const maxTractionForce = rearGrip * (chassisMassKg * gAccel * 0.78) * 2.08 * wetWheelspinCap;
     engineForce = Math.min(powerLimitedForce, maxTractionForce) * car.throttle;
   }
 
   let brakeForce = 0;
   if (car.brake > 0) {
-    if (vFwd > 1.0) {
-      const maxBrakeDecel = 30.0 * (1 + 0.38 * (downforceMult - 1)) * surfaceGrip;
+    if (vFwd > 0.15) {
+      const wetBrakePenalty = isSlick && trackWetness > 0.12 ? Math.max(0.44, 1.0 - trackWetness * 0.46) : 1.0;
+      const maxBrakeDecel = 34.5 * (1 + 0.40 * (downforceMult - 1)) * surfaceGrip * wetBrakePenalty;
       brakeForce = -chassisMassKg * maxBrakeDecel * car.brake;
     } else if (vFwd > -18.0) {
       const reverseFade = Math.max(0, Math.min(1, (vFwd + 18.0) / 4.0));
@@ -545,31 +589,42 @@ export function stepCarPhysics(
   const slipstreamDraft = Math.max(0, Math.min(1, input.slipstreamDraftFactor ?? 0));
   const dragCoeff = (car.drsOpen ? 0.68 : 0.96) * (1 - slipstreamDraft * 0.18);
   const aeroDrag = -dragCoeff * vFwd * Math.abs(vFwd);
-  const wetRollingExtra = trackWetness * 0.45;
-  const rollingDrag = (car.surface === 'OFFTRACK' ? -18.5 : -(1.9 + wetRollingExtra)) * vFwd;
+  const wetRollingExtra = trackWetness * 0.65 + puddleDepth * (isSlick ? 11.5 : 4.2);
+  const rollingDrag = (car.surface === 'OFFTRACK' ? -18.5 : -(1.85 + wetRollingExtra)) * vFwd;
+
+  // Standing-water puddle hydroplane lateral pull (dramatic on slicks, minimal on Full Wet)
+  const puddleKickForce =
+    puddleDepth > 0.18 && car.speed > 26
+      ? Math.sin(projection.sample.t * 210) *
+        puddleDepth *
+        chassisMassKg *
+        (isSlick ? 2.6 : car.tyres.compound === 'INTERMEDIATE' ? 0.6 : 0.25)
+      : 0;
 
   const totalFwdForce = engineForce + brakeForce + aeroDrag + rollingDrag;
-  const totalLatForce = latForceFront + latForceRear;
+  const totalLatForce = latForceFront + latForceRear + puddleKickForce;
 
   const aFwd = totalFwdForce / chassisMassKg;
   const aLat = totalLatForce / chassisMassKg;
 
-  const inertiaZ = chassisMassKg * 1.35;
-  const frontBiteScale = 0.88 + sensNorm * 0.42;
-  const neutralStraightStab = Math.abs(input.steer) < 0.06 && car.speed > 12 ? 1.58 : 1.0;
-  const yawTorque = (-latForceFront * halfWb * frontBiteScale + latForceRear * halfWb) * 1.08;
-  const yawDamping = -car.yawRate * (2.75 + car.speed * 0.064) * neutralStraightStab * inertiaZ;
+  const inertiaZ = chassisMassKg * 1.26;
+  const frontBiteScale = 1.04 + sensNorm * 0.36;
+  const neutralStraightStab = Math.abs(input.steer) < 0.06 && car.speed > 12 ? 2.35 : 1.0;
+  const autoCatchSign = Math.abs(bodySlipRad) > 0.08 ? Math.sign(bodySlipRad) * (Math.abs(bodySlipRad) - 0.08) : 0;
+  const autoCatchTorque = -autoCatchSign * chassisMassKg * rearGrip * 5.2;
+  const yawTorque = (-latForceFront * halfWb * frontBiteScale + latForceRear * halfWb) * 1.18 + autoCatchTorque;
+  const yawDamping = -car.yawRate * (1.72 + car.speed * 0.026) * neutralStraightStab * inertiaZ;
 
   let nextVFwd = vFwd + aFwd * clampedDt;
   let nextVLat = vLat + aLat * clampedDt;
 
-  const scrubGrip = Math.max(0.25, Math.min(1.15, surfaceGrip * ((rlGrip + rrGrip) * 0.5)));
-  const excessSlipRad = Math.max(0, Math.abs(bodySlipRad) - 0.13);
-  const straightLateralSettle = Math.abs(input.steer) < 0.06 && Math.abs(vLat) < 5.0 ? 1.65 : 0;
+  const scrubGrip = Math.max(0.24, Math.min(1.22, surfaceGrip * ((rlGrip + rrGrip) * 0.5) * evoStability));
+  const excessSlipRad = Math.max(0, Math.abs(bodySlipRad) - 0.085);
+  const straightLateralSettle = Math.abs(input.steer) < 0.06 && Math.abs(vLat) < 8.0 ? 5.2 : 0;
   const lateralScrubDamp =
     car.speed < 3.0
       ? 12.0
-      : (1.05 + straightLateralSettle + Math.min(4.6, excessSlipRad * 15.0)) * scrubGrip;
+      : (1.85 + straightLateralSettle + Math.min(7.5, excessSlipRad * 26.0)) * scrubGrip;
   nextVLat *= Math.exp(-lateralScrubDamp * clampedDt);
 
   if (car.pitLimiter && nextVFwd > PIT_LIMIT_SPEED_MS) {
@@ -637,7 +692,7 @@ export function stepCarPhysics(
     }
   }
 
-  const postProj = track.projectOntoTrack(car.x, car.z, projection.sample.t);
+  const postProj = track.projectOntoTrack(car.x, car.z, projection.sample.t, car.y);
   car.y = postProj.groundY;
 
   car.longitudinalG = aFwd / gAccel;
@@ -648,7 +703,7 @@ export function stepCarPhysics(
   car.pitch += (targetPitch - car.pitch) * Math.min(1, 14 * clampedDt);
   car.roll += (targetRoll - car.roll) * Math.min(1, 14 * clampedDt);
 
-  if (nextVFwd < -0.5) {
+  if (nextVFwd < -0.8) {
     car.gear = 0;
     car.rpm = 5500 + Math.min(4000, Math.abs(nextVFwd) * 280);
   } else {

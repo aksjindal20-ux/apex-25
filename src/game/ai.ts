@@ -217,7 +217,7 @@ export function stepAiRivals(
     const wearMult = 0.88 + (ai.tyreCondition / 100) * 0.12;
     const wetGripMult =
       (weather ? weather.gripMultiplier : 1.0) * computeCompoundWetGripModifier(ai.compound, trackWetness);
-    const maxLatAccel = 36 * spec.peakGrip * wearMult * wetGripMult * ai.paceSkill;
+    const maxLatAccel = Math.max(0.05, 36 * spec.peakGrip * wearMult * wetGripMult * ai.paceSkill);
     const cornerSpeed = maxCurv > 0.0018 ? Math.sqrt(maxLatAccel / maxCurv) : 96;
 
     // Slipstream drafting behind AI rivals OR Player
@@ -337,7 +337,7 @@ export function stepAiRivals(
 
     const sNew = track.getSampleAtT(ai.splineT);
     ai.x = sNew.x + sNew.nx * ai.lateralOffset;
-    ai.y = sNew.y;
+    ai.y = track.getInterpolatedYAtT(ai.splineT);
     ai.z = sNew.z + sNew.nz * ai.lateralOffset;
 
     const latVel = clampedDt > 0 ? dLat / clampedDt : 0;

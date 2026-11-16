@@ -28,6 +28,8 @@ export type SurfaceType = 'ASPHALT' | 'KERB' | 'OFFTRACK' | 'PITLANE';
 
 export type WeatherCondition = 'DRY' | 'DRIZZLE' | 'RAIN' | 'STORM';
 
+export type WeatherMode = 'DYNAMIC' | WeatherCondition;
+
 export interface WeatherState {
   condition: WeatherCondition;
   rainIntensity: number; // 0..1
@@ -136,6 +138,7 @@ export interface CarPhysicsState {
   inPitBox: boolean;
   surface: SurfaceType;
   slipAngleDeg: number;
+  inPuddle: boolean;
   tyres: TyreSetState;
 }
 
@@ -227,10 +230,13 @@ export interface HudSnapshot {
   inPitLane: boolean;
   surface: SurfaceType;
   trackEvolutionPct: number;
+  evoSurfaceZone: 'GROOVE' | 'NEUTRAL' | 'MARBLES' | 'WET_GROOVE';
+  evoGripDeltaPct: number;
   steeringSensitivity: number;
   gamepadConnected: boolean;
   engineerRadio: EngineerTransmission | null;
   weather: WeatherState;
+  puddleAquaplane: boolean;
   flags: MarshalRaceEvents;
   tyres: {
     compound: TyreCompound;

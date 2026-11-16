@@ -26,6 +26,7 @@ import type {
   HudSnapshot,
   TrackId,
   TyreCompound,
+  WeatherMode,
 } from './game/types';
 
 function parseInitialTrack(): TrackId {
@@ -51,6 +52,14 @@ function parseInitialDriverSlot(): 0 | 1 {
   return 1;
 }
 
+function parseInitialWeather(): WeatherMode {
+  const param = new URLSearchParams(window.location.search).get('weather')?.toUpperCase();
+  if (param === 'DRY' || param === 'DRIZZLE' || param === 'RAIN' || param === 'STORM' || param === 'DYNAMIC') {
+    return param;
+  }
+  return 'DYNAMIC';
+}
+
 export default function App() {
   const canvasMountRef = useRef<HTMLDivElement | null>(null);
   const engineRef = useRef<F1GameEngine | null>(null);
@@ -60,11 +69,15 @@ export default function App() {
   const [selectedTeam, setSelectedTeam] = useState<F1TeamId>(parseInitialTeam);
   const [selectedDriverSlot, setSelectedDriverSlot] = useState<0 | 1>(parseInitialDriverSlot);
   const [selectedCompound, setSelectedCompound] = useState<TyreCompound>('SOFT');
+  const [selectedWeather, setSelectedWeather] = useState<WeatherMode>(parseInitialWeather);
   const [steeringSensitivity, setSteeringSensitivity] = useState<number>(1.25);
   const [careerState, setCareerState] = useState<CareerState>(() => loadCareerState());
   const careerStateRef = useRef<CareerState>(careerState);
   careerStateRef.current = careerState;
   const [activeModeTab, setActiveModeTab] = useState<'QUICK' | 'CAREER'>('QUICK');
+  const activeModeTabRef = useRef<'QUICK' | 'CAREER'>(activeModeTab);
+  activeModeTabRef.current = activeModeTab;
+  const titleEnterHandlerRef = useRef<() => void>(() => {});
   const [hud, setHud] = useState<HudSnapshot | null>(null);
   const [summary, setSummary] = useState<FinalRaceSummary | null>(null);
 
@@ -75,6 +88,7 @@ export default function App() {
     const initialTrack = parseInitialTrack();
     const initialTeam = parseInitialTeam();
     const initialSlot = parseInitialDriverSlot();
+    const initialWeather = parseInitialWeather();
     const engine = new F1GameEngine(mount, {
       onHudUpdate: (snapshot) => {
         setHud(snapshot);
@@ -101,6 +115,9 @@ export default function App() {
           }
         }
       },
+      onTitleEnter: () => {
+        titleEnterHandlerRef.current();
+      },
     });
     engineRef.current = engine;
     setSteeringSensitivity(engine.getSteeringSensitivity());
@@ -110,6 +127,9 @@ export default function App() {
     }
     if (initialTeam !== 'FERRARI' || initialSlot !== 1) {
       engine.setTeam(initialTeam, initialSlot);
+    }
+    if (initialWeather !== 'DYNAMIC') {
+      engine.setWeatherMode(initialWeather);
     }
 
     const params = new URLSearchParams(window.location.search);
@@ -123,12 +143,14 @@ export default function App() {
           upgrades: cs.upgrades,
           teamId: cs.playerTeamId,
           driverSlot: cs.playerDriverSlot,
+          weatherMode: initialWeather,
         });
       } else {
         engine.startRace('SOFT', initialTrack, true, {
           careerMode: false,
           teamId: initialTeam,
           driverSlot: initialSlot,
+          weatherMode: initialWeather,
         });
       }
     }
@@ -160,25 +182,41 @@ export default function App() {
     engineRef.current?.setStartingCompound(compound);
   };
 
+  const handleSelectWeather = (weather: WeatherMode) => {
+    setSelectedWeather(weather);
+    engineRef.current?.setWeatherMode(weather);
+  };
+
   const handleStartQuickRace = () => {
     engineRef.current?.startRace(selectedCompound, selectedTrack, false, {
       careerMode: false,
       teamId: selectedTeam,
       driverSlot: selectedDriverSlot,
+      weatherMode: selectedWeather,
     });
   };
 
   const handleStartCareerRound = () => {
-    const roundTrack = CAREER_CALENDAR[careerState.currentRound] ?? 'MELBOURNE';
+    const cs = careerStateRef.current;
+    const roundTrack = CAREER_CALENDAR[cs.currentRound] ?? 'MELBOURNE';
     setSelectedTrack(roundTrack);
-    setSelectedTeam(careerState.playerTeamId);
-    setSelectedDriverSlot(careerState.playerDriverSlot);
+    setSelectedTeam(cs.playerTeamId);
+    setSelectedDriverSlot(cs.playerDriverSlot);
     engineRef.current?.startRace(selectedCompound, roundTrack, false, {
       careerMode: true,
-      upgrades: careerState.upgrades,
-      teamId: careerState.playerTeamId,
-      driverSlot: careerState.playerDriverSlot,
+      upgrades: cs.upgrades,
+      teamId: cs.playerTeamId,
+      driverSlot: cs.playerDriverSlot,
+      weatherMode: selectedWeather,
     });
+  };
+
+  titleEnterHandlerRef.current = () => {
+    if (activeModeTabRef.current === 'CAREER') {
+      handleStartCareerRound();
+    } else {
+      handleStartQuickRace();
+    }
   };
 
   const handlePurchaseUpgrade = (key: keyof CareerUpgrades) => {
@@ -240,6 +278,8 @@ export default function App() {
           onSelectDriverSlot={handleSelectDriverSlot}
           selectedCompound={selectedCompound}
           onSelectCompound={handleSelectStartingCompound}
+          selectedWeather={selectedWeather}
+          onSelectWeather={handleSelectWeather}
           steeringSensitivity={steeringSensitivity}
           onChangeSteeringSensitivity={handleChangeSteeringSensitivity}
           careerState={careerState}
@@ -256,7 +296,7 @@ export default function App() {
           onToggleMute={() => engineRef.current?.toggleMute()}
           onCycleCamera={() => engineRef.current?.cycleCamera()}
           onCycleWeather={() => engineRef.current?.cycleWeather()}
-          onPause={() => window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Escape' }))}
+          onPause={() => engineRef.current?.pauseRace()}
           onRestart={() => engineRef.current?.restartRace()}
           onTogglePit={() => engineRef.current?.togglePitRequest()}
           onSelectPitCompound={(c) => engineRef.current?.setNextPitCompound(c)}
@@ -270,7 +310,14 @@ export default function App() {
           onChangeSteeringSensitivity={handleChangeSteeringSensitivity}
           onResume={() => engineRef.current?.resumeRace()}
           onRestart={() => engineRef.current?.restartRace()}
-          onExit={() => engineRef.current?.exitToTitle()}
+          onExit={() => {
+            engineRef.current?.exitToTitle();
+            if (activeModeTabRef.current === 'CAREER') {
+              const roundTrack = CAREER_CALENDAR[careerStateRef.current.currentRound] ?? 'ABUDHABI';
+              setSelectedTrack(roundTrack);
+              engineRef.current?.setTrack(roundTrack);
+            }
+          }}
         />
       )}
 
@@ -283,14 +330,21 @@ export default function App() {
               ? () => {
                   setActiveModeTab('CAREER');
                   engineRef.current?.exitToTitle();
-                  const nextTrack = CAREER_CALENDAR[careerState.currentRound] ?? 'ABUDHABI';
+                  const nextTrack = CAREER_CALENDAR[careerStateRef.current.currentRound] ?? 'ABUDHABI';
                   setSelectedTrack(nextTrack);
                   engineRef.current?.setTrack(nextTrack);
                 }
               : undefined
           }
           onPlayAgain={() => engineRef.current?.restartRace()}
-          onExit={() => engineRef.current?.exitToTitle()}
+          onExit={() => {
+            engineRef.current?.exitToTitle();
+            if (summary.careerMode || activeModeTabRef.current === 'CAREER') {
+              const nextTrack = CAREER_CALENDAR[careerStateRef.current.currentRound] ?? 'ABUDHABI';
+              setSelectedTrack(nextTrack);
+              engineRef.current?.setTrack(nextTrack);
+            }
+          }}
         />
       )}
     </main>

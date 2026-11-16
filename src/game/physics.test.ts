@@ -678,4 +678,177 @@ test('high-speed straight-line steering recovery stabilizes yaw rapidly without 
   assert.ok(Math.abs(car.heading - headingAfterNudge) < 0.06, 'expected heading not to keep drifting/overshooting');
 });
 
+test('riding left kerb near pit entry/exit chute never triggers false pit limiter', () => {
+  const monza = new RaceTrack('MONZA');
+  for (let t = 0.90; t <= 1.08; t += 0.005) {
+    const wt = t % 1;
+    const s = monza.getSampleAtT(wt);
+    for (const lat of [-8.75, -9.2, -9.8]) {
+      const proj = monza.projectOntoTrack(s.x + s.nx * lat, s.z + s.nz * lat, wt, s.y);
+      assert.equal(
+        proj.inPitLane,
+        false,
+        `expected left kerb ride at t=${wt.toFixed(3)} lat=${lat} not to activate pit limiter`,
+      );
+    }
+  }
+});
+
+test('Suzuka figure-8 overpass projection uses hintY to lock onto upper bridge vs lower underpass', () => {
+  const suzuka = new RaceTrack('SUZUKA');
+  let bestUpper: typeof suzuka.samples[number] | null = null;
+  let bestLower: typeof suzuka.samples[number] | null = null;
+  let bestDist = Infinity;
+
+  for (const sA of suzuka.samples) {
+    if (sA.y < 6.0) continue;
+    for (const sB of suzuka.samples) {
+      if (sB.y > 2.5) continue;
+      const d = Math.hypot(sA.x - sB.x, sA.z - sB.z);
+      if (d < bestDist) {
+        bestDist = d;
+        bestUpper = sA;
+        bestLower = sB;
+      }
+    }
+  }
+
+  assert.ok(bestUpper && bestLower && bestDist < 12, `expected Suzuka crossover pair (dist=${bestDist})`);
+  const projUpper = suzuka.projectOntoTrack(bestUpper.x, bestUpper.z, undefined, bestUpper.y);
+  const projLower = suzuka.projectOntoTrack(bestLower.x, bestLower.z, undefined, bestLower.y);
+
+  assert.ok(projUpper.groundY > 5.5, `expected hintY upper bridge projection to stay above 5.5m (got ${projUpper.groundY})`);
+  assert.ok(projLower.groundY < 3.0, `expected hintY lower road projection to stay below 3.0m (got ${projLower.groundY})`);
+});
+
+test('AI getInterpolatedYAtT varies smoothly across elevation changes', () => {
+  const spa = new RaceTrack('SPA');
+  let prev = spa.getInterpolatedYAtT(0.082);
+  let maxJump = 0;
+  let changes = 0;
+  for (let i = 1; i <= 30; i++) {
+    const y = spa.getInterpolatedYAtT(0.082 + i * 0.0001);
+    const dy = Math.abs(y - prev);
+    if (dy > 0.0005) changes++;
+    if (dy > maxJump) maxJump = dy;
+    prev = y;
+  }
+  assert.ok(changes >= 20, `expected smooth continuous Y interpolation (${changes})`);
+  assert.ok(maxJump < 0.25, `expected zero vertical step jitter (maxJump=${maxJump})`);
+});
+
+test('braking smoothly to stop into a slow hairpin avoids premature reverse steering inversion', () => {
+  const monaco = new RaceTrack('MONACO');
+  const s = monaco.getSampleAtT(0.02);
+  const heading = Math.atan2(s.tx, s.tz);
+  const car = createInitialCarState(s.x, s.y, s.z, heading, 'SOFT');
+  car.vx = s.tx * 8;
+  car.vz = s.tz * 8;
+  car.speed = 8;
+
+  for (let i = 0; i < 30; i++) {
+    stepCarPhysics(
+      car,
+      { throttle: 0, brake: 1, steer: 0.8, ers: false, drsToggleJustPressed: false, pitActionJustPressed: false },
+      monaco,
+      1 / 60,
+    );
+    const fwdSpeed = car.vx * Math.sin(car.heading) + car.vz * Math.cos(car.heading);
+    if (fwdSpeed > 0.3) {
+      assert.ok(car.gear >= 1, `expected forward gear while still moving forward (${fwdSpeed.toFixed(2)} m/s)`);
+    }
+  }
+});
+
+test('100 km/h hairpin turn-in achieves tight cornering radius without understeer lock', () => {
+  const track = new RaceTrack('MONACO');
+  const s = track.getSampleAtT(0.05);
+  const heading = Math.atan2(s.tx, s.tz);
+  const car = createInitialCarState(s.x, s.y, s.z, heading, 'SOFT');
+  const speedMs = 27.8; // 100 km/h
+  car.vx = Math.sin(heading) * speedMs;
+  car.vz = Math.cos(heading) * speedMs;
+  car.speed = speedMs;
+
+  const startH = car.heading;
+  for (let i = 0; i < 30; i++) {
+    stepCarPhysics(
+      car,
+      { throttle: 0.85, brake: 0, steer: 1, ers: false, drsToggleJustPressed: false, pitActionJustPressed: false },
+      track,
+      1 / 60,
+    );
+  }
+  const degPerSec = ((car.heading - startH) * 180) / Math.PI * 2;
+  const turnRadiusM = speedMs / Math.max(0.01, (car.heading - startH) * 2);
+  assert.ok(degPerSec >= 60, `expected responsive >=60 deg/s turn rate at 100 km/h, got ${degPerSec.toFixed(1)}`);
+  assert.ok(turnRadiusM <= 26.5, `expected tight hairpin turning radius <= 26.5m, got ${turnRadiusM.toFixed(1)}m`);
+});
+
+test('standing water puddles trigger aquaplaning on slicks while Full Wet retains strong grip and shorter braking', () => {
+  const track = new RaceTrack('SPA');
+  const storm = createInitialWeatherState('SPA');
+  setWeatherConditionImmediate(storm, 'STORM', 'SPA');
+
+  // Verify standing water depth field populates at high wetness & off-crown lines
+  let puddleT = 0.05;
+  let foundPuddle = false;
+  for (let t = 0.01; t < 0.99; t += 0.005) {
+    const s = track.getSampleAtT(t);
+    const car = createInitialCarState(s.x + s.nx * 4.2, s.y, s.z + s.nz * 4.2, Math.atan2(s.tx, s.tz), 'SOFT');
+    car.vx = s.tx * 55;
+    car.vz = s.tz * 55;
+    car.speed = 55;
+    stepCarPhysics(
+      car,
+      { throttle: 1, brake: 0, steer: 0, ers: false, drsToggleJustPressed: false, pitActionJustPressed: false },
+      track,
+      1 / 60,
+      undefined,
+      t,
+      storm,
+    );
+    if (car.inPuddle) {
+      foundPuddle = true;
+      puddleT = t;
+      break;
+    }
+  }
+  assert.equal(foundPuddle, true, 'expected deterministic standing-water puddle detection on wet track');
+
+  // Compare wet braking deceleration: FULL WET vs SOFT slicks in STORM
+  const s = track.getSampleAtT(puddleT);
+  const h = Math.atan2(s.tx, s.tz);
+  const slickBrake = createInitialCarState(s.x, s.y, s.z, h, 'SOFT');
+  const wetBrake = createInitialCarState(s.x, s.y, s.z, h, 'WET');
+  slickBrake.vx = wetBrake.vx = s.tx * 65;
+  slickBrake.vz = wetBrake.vz = s.tz * 65;
+  slickBrake.speed = wetBrake.speed = 65;
+
+  for (let i = 0; i < 40; i++) {
+    stepCarPhysics(
+      slickBrake,
+      { throttle: 0, brake: 1, steer: 0, ers: false, drsToggleJustPressed: false, pitActionJustPressed: false },
+      track,
+      1 / 60,
+      undefined,
+      puddleT,
+      storm,
+    );
+    stepCarPhysics(
+      wetBrake,
+      { throttle: 0, brake: 1, steer: 0, ers: false, drsToggleJustPressed: false, pitActionJustPressed: false },
+      track,
+      1 / 60,
+      undefined,
+      puddleT,
+      storm,
+    );
+  }
+  assert.ok(
+    wetBrake.speed < slickBrake.speed - 8,
+    `expected FULL WET to brake much harder in STORM (${wetBrake.speed.toFixed(1)} vs slick ${slickBrake.speed.toFixed(1)})`,
+  );
+});
+
 
